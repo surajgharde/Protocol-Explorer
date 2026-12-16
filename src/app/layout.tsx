@@ -1,18 +1,20 @@
 import type { Metadata, Viewport } from "next";
+import { GeistSans } from "geist/font/sans";
+import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Protocol Explorer · Learn how the internet works",
   description:
-    "Watch twenty internet protocols run packet by packet — a network map, a sequence diagram and an annotated capture for HTTP, DNS, TCP, TLS, QUIC and more.",
+    "Explore internet protocols packet by packet with a 3D network map, a sequence diagram and annotated captures for HTTP, DNS, TCP, TLS, QUIC and more.",
 };
 
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#e9eef7" },
-    { media: "(prefers-color-scheme: dark)", color: "#060c18" },
+    { media: "(prefers-color-scheme: light)", color: "#f6f8fa" },
+    { media: "(prefers-color-scheme: dark)", color: "#10141c" },
   ],
 };
 
@@ -23,23 +25,13 @@ export const viewport: Viewport = {
 const themeBootstrap = `
 try {
   var saved = localStorage.getItem("protocol-explorer-theme");
-  var dark = saved ? saved === "dark"
-    : window.matchMedia("(prefers-color-scheme: dark)").matches;
-  document.documentElement.dataset.theme = dark ? "dark" : "light";
-} catch (e) {
-  document.documentElement.dataset.theme = "light";
-}`;
+  if (saved === "light") document.documentElement.dataset.theme = "light";
+} catch {}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-theme="light" suppressHydrationWarning>
+    <html lang="en" data-theme="dark" className={`${GeistSans.variable} ${GeistMono.variable}`} suppressHydrationWarning>
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:ital,wght@0,400;0,700;0,800;1,800&display=swap"
-          rel="stylesheet"
-        />
         <script dangerouslySetInnerHTML={{ __html: themeBootstrap }} />
       </head>
       <body>{children}</body>

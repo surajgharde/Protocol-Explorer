@@ -4,6 +4,7 @@ import { links, nodes } from "../topology";
 export const applicationProtocols: Protocol[] = [
   {
     id: "http",
+    intro: "A browser asks a server for a resource, such as a web page. The server replies with a status code, headers and usually the requested content.",
     name: "HTTP",
     fullName: "Hypertext Transfer Protocol",
     tagline: "The request and response of the web",
@@ -91,6 +92,7 @@ export const applicationProtocols: Protocol[] = [
 
   {
     id: "dns",
+    intro: "A DNS resolver looks up a domain name and returns the IP address a client needs to reach the server.",
     name: "DNS",
     fullName: "Domain Name System",
     tagline: "Turning names into addresses",
@@ -165,6 +167,7 @@ export const applicationProtocols: Protocol[] = [
 
   {
     id: "websocket",
+    intro: "A single connection stays open so the server and client can send messages to each other as soon as they have news.",
     name: "WebSocket",
     fullName: "The WebSocket Protocol",
     tagline: "Two-way messaging over one connection",
@@ -240,6 +243,7 @@ export const applicationProtocols: Protocol[] = [
 
   {
     id: "quic",
+    intro: "QUIC carries independent streams over UDP. It sets up encryption and a reliable connection together.",
     name: "QUIC",
     fullName: "QUIC and HTTP/3",
     tagline: "Encrypted, multiplexed transport over UDP",
@@ -325,6 +329,7 @@ export const applicationProtocols: Protocol[] = [
 
   {
     id: "smtp",
+    intro: "Mail servers use SMTP to pass messages along. Each command gets a reply that tells the sender what happened.",
     name: "SMTP",
     fullName: "Simple Mail Transfer Protocol",
     tagline: "How mail is handed between servers",
@@ -416,6 +421,7 @@ export const applicationProtocols: Protocol[] = [
 
   {
     id: "imap",
+    intro: "IMAP lets a device read and organize mail on the server. Changes to the mailbox appear on other devices too.",
     name: "IMAP",
     fullName: "Internet Message Access Protocol",
     tagline: "Reading mail that stays on the server",
@@ -504,6 +510,7 @@ export const applicationProtocols: Protocol[] = [
 
   {
     id: "ftp",
+    intro: "FTP uses one connection for commands and opens a separate connection for each file transfer.",
     name: "FTP",
     fullName: "File Transfer Protocol",
     tagline: "Two connections, one transfer",
@@ -594,6 +601,7 @@ export const applicationProtocols: Protocol[] = [
 
   {
     id: "webrtc",
+    intro: "Two browsers exchange connection details and find a route for sending real-time audio, video or data.",
     name: "WebRTC",
     fullName: "Web Real-Time Communication",
     tagline: "Browser-to-browser audio and video",

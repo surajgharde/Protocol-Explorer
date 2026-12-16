@@ -78,6 +78,8 @@ export interface Protocol {
   id: string;
   name: string;
   fullName: string;
+  /** Short explanation shown above the steps, with the full description on demand. */
+  intro?: string;
   /** One-line description shown in the sidebar. */
   tagline: string;
   category: ProtocolCategory;

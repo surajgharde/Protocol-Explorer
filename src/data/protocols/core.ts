@@ -4,6 +4,7 @@ import { links, nodes } from "../topology";
 export const coreProtocols: Protocol[] = [
   {
     id: "tcp",
+    intro: "TCP delivers a stream of bytes in order. It keeps track of which bytes arrive and sends missing data again.",
     name: "TCP",
     fullName: "Transmission Control Protocol",
     tagline: "Reliable, ordered byte streams",
@@ -93,6 +94,7 @@ export const coreProtocols: Protocol[] = [
 
   {
     id: "udp",
+    intro: "UDP sends separate messages without setting up a connection first. The application decides how to handle lost messages.",
     name: "UDP",
     fullName: "User Datagram Protocol",
     tagline: "Fire-and-forget datagrams",
@@ -166,6 +168,7 @@ export const coreProtocols: Protocol[] = [
 
   {
     id: "ip",
+    intro: "IP addresses tell routers where a packet is going. Each router forwards the packet one hop closer to its destination.",
     name: "IP",
     fullName: "Internet Protocol",
     tagline: "Addressing and hop-by-hop delivery",
@@ -250,6 +253,7 @@ export const coreProtocols: Protocol[] = [
 
   {
     id: "arp",
+    intro: "ARP finds the hardware address that belongs to an IPv4 address on the local network.",
     name: "ARP",
     fullName: "Address Resolution Protocol",
     tagline: "Finding the MAC behind an IP",
@@ -328,6 +332,7 @@ export const coreProtocols: Protocol[] = [
 
   {
     id: "dhcp",
+    intro: "A device asks the network for an IP address. A DHCP server offers a lease and settings such as the gateway and DNS server.",
     name: "DHCP",
     fullName: "Dynamic Host Configuration Protocol",
     tagline: "Getting an address automatically",
@@ -411,6 +416,7 @@ export const coreProtocols: Protocol[] = [
 
   {
     id: "icmp",
+    intro: "Devices use ICMP to report delivery problems and check whether another host responds.",
     name: "ICMP",
     fullName: "Internet Control Message Protocol",
     tagline: "Ping, traceroute and error reports",
@@ -485,6 +491,7 @@ export const coreProtocols: Protocol[] = [
 
   {
     id: "bgp",
+    intro: "Networks announce which addresses they can reach. Routers use those announcements and local policies to choose routes.",
     name: "BGP",
     fullName: "Border Gateway Protocol",
     tagline: "How networks learn routes to each other",
@@ -570,6 +577,7 @@ export const coreProtocols: Protocol[] = [
 
   {
     id: "ntp",
+    intro: "NTP compares timestamps from a client and a time server to estimate how far their clocks differ.",
     name: "NTP",
     fullName: "Network Time Protocol",
     tagline: "Keeping clocks within milliseconds",

@@ -1,15 +1,16 @@
 "use client";
 
+import { useState } from "react";
+import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Layers, Network, Plug, Route } from "lucide-react";
 import type { Packet, Protocol } from "@/data/types";
 import { formatTime, kindColor } from "@/lib/packetKinds";
-import { ChevronLeft } from "./Icons";
 
 function Spec({ rows }: { rows: { label: string; value: string }[] }) {
   return (
     <dl className="spec">
       {rows.map((row) => (
         <div className="spec-row" key={row.label}>
-          <dt className="label">{row.label}</dt>
+          <dt>{row.label}</dt>
           <dd>{row.value}</dd>
         </div>
       ))}
@@ -18,108 +19,86 @@ function Spec({ rows }: { rows: { label: string; value: string }[] }) {
 }
 
 export function DetailPanel({
-  protocol,
-  stepIndex,
-  packet,
-  packetIndex,
-  totalPackets,
-  showStep,
-  onShowOverview,
-  onShowStep,
-  playing,
-  address,
+  protocol, stepIndex, packet, packetIndex, showStep, onShowOverview, onSelectStep, address,
 }: {
   protocol: Protocol;
   stepIndex: number;
   packet: Packet | null;
   packetIndex: number;
-  totalPackets: number;
   showStep: boolean;
   onShowOverview: () => void;
-  onShowStep: () => void;
-  playing: boolean;
+  onSelectStep: (index: number) => void;
   address: (id: string) => string;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const step = protocol.steps[stepIndex];
-
-  if (showStep && step) {
-    return (
-      <section className="panel" aria-label="Step details">
-        <div className="panel-head">
-          <h2 className="panel-title">Step Details</h2>
-          <button type="button" className="chip" onClick={onShowOverview}>
-            <ChevronLeft size={11} />
-            Overview
-          </button>
-        </div>
-
-        <div className="aside-scroll">
-          <span className="step-eyebrow">
-            Step {stepIndex + 1} of {protocol.steps.length}
-          </span>
-          <h3 className="aside-step-title">{step.title}</h3>
-          <p className="aside-full">{step.summary}</p>
-          <p className="prose">{step.detail}</p>
-
-          {packet && (
-            <div className="packet-card" style={{ borderLeftColor: kindColor(packet.kind) }}>
-              <div className="packet-card-head">
-                <span className="packet-tag" style={{ background: kindColor(packet.kind) }}>
-                  {packet.protocol}
-                </span>
-                <span className="packet-route">
-                  {address(packet.from)} → {address(packet.to)}
-                </span>
-              </div>
-              <p className="packet-payload">{packet.payload ?? packet.info}</p>
-              <p className="packet-meta">
-                Packet {packetIndex + 1} of {totalPackets} · {formatTime(packet.t)} · {packet.size}
-              </p>
-            </div>
-          )}
-
-          {step.facts && <Spec rows={step.facts} />}
-        </div>
-      </section>
-    );
-  }
+  const steps = protocol.steps.length;
 
   return (
-    <section className="panel" aria-label="Protocol overview">
-      <div className="panel-head">
-        <h2 className="panel-title">Protocol Overview</h2>
-        {totalPackets > 0 && (
-          <button type="button" className="chip" onClick={onShowStep}>
-            Steps
-          </button>
-        )}
-      </div>
-
-      <div className="aside-scroll">
-        <div className="step-head">
-          <div>
-            <h3 className="aside-name">{protocol.name}</h3>
-            <p className="aside-full">{protocol.fullName}</p>
-          </div>
-          <span className={`status${playing ? " is-live" : ""}`}>
-            <span className="status-dot" />
-            {playing ? "Live" : "Ready"}
-          </span>
+    <aside className="guide panel" aria-label={showStep ? "Step details" : "Protocol overview"}>
+      <div className="aside-scroll" key={showStep ? stepIndex : "overview"}>
+        <div className="guide-title">
+          <h2>{protocol.name}</h2>
+          <span className="layer-badge" title={protocol.layerName}><Layers size={13} />Layer {protocol.layer}</span>
         </div>
+        <p className="full-name">{protocol.fullName}</p>
 
-        <p className="prose">{protocol.description}</p>
+        {showStep && step ? (
+          <div className="step-detail">
+            <div className="step-nav">
+              <button className="text-btn" onClick={onShowOverview}><ArrowLeft size={14} /> Overview</button>
+              <button className="icon-btn" disabled={!stepIndex} aria-label="Previous step"
+                onClick={() => onSelectStep(stepIndex - 1)}><ChevronLeft size={16} /></button>
+              <button className="icon-btn" disabled={stepIndex === steps - 1} aria-label="Next step"
+                onClick={() => onSelectStep(stepIndex + 1)}><ChevronRight size={16} /></button>
+            </div>
+            <span className="label">Step {stepIndex + 1} of {steps}</span>
+            <h3>{step.title}</h3>
+            <p className="prose">{step.detail}</p>
+            {packet && (
+              <div className="packet-card" style={{ borderLeftColor: kindColor(packet.kind) }}>
+                <span className="packet-tag" style={{ color: kindColor(packet.kind) }}>{packet.protocol}</span>
+                <span>#{packetIndex + 1} · {formatTime(packet.t)} · {packet.size}</span>
+                <p>{address(packet.from)} → {address(packet.to)}</p>
+                <strong>{packet.payload ?? packet.info}</strong>
+              </div>
+            )}
+            {step.facts && <Spec rows={step.facts} />}
+          </div>
+        ) : (
+          <>
+            <p className="prose">{expanded ? protocol.description : protocol.intro ?? protocol.description}</p>
+            <dl className="quick-facts">
+              <div><dt><Plug size={15} />Port</dt><dd>{protocol.port}</dd></div>
+              <div><dt><Route size={15} />Transport</dt><dd>{protocol.transport}</dd></div>
+            </dl>
+            {expanded && <Spec rows={[
+              { label: "Layer", value: protocol.layerName },
+              { label: "Data format", value: protocol.format },
+              ...(protocol.extra ?? []),
+              { label: "Defined in", value: protocol.rfc },
+            ]} />}
+            <button className="text-btn more" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+              {expanded ? "Show less" : "More details"} <ChevronDown size={14} />
+            </button>
+          </>
+        )}
 
-        <Spec
-          rows={[
-            { label: "Layer", value: protocol.layerName },
-            { label: "Port", value: protocol.port },
-            { label: "Transport", value: protocol.transport },
-            { label: "Data format", value: protocol.format },
-            ...(protocol.extra ?? []),
-            { label: "Defined in", value: protocol.rfc },
-          ]}
-        />
+        <section className="walkthrough">
+          <h3><Network size={17} />How it works<span className="count">{steps} steps</span></h3>
+          <ol>
+            {protocol.steps.map((s, i) => (
+              <li key={s.title}>
+                <button className="step-row" aria-current={stepIndex === i ? "step" : undefined}
+                  onClick={() => onSelectStep(i)}>
+                  <span className="step-num">{i < stepIndex ? <Check size={14} /> : i + 1}</span>
+                  <span>{s.title}<small>{s.summary}</small></span>
+                </button>
+              </li>
+            ))}
+          </ol>
+        </section>
       </div>
-    </section>
+    </aside>
   );
 }

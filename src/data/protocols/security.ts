@@ -4,6 +4,7 @@ import { links, nodes } from "../topology";
 export const securityProtocols: Protocol[] = [
   {
     id: "https",
+    intro: "HTTPS carries HTTP messages through an encrypted TLS connection between a browser and a server.",
     name: "HTTPS",
     fullName: "HTTP over TLS",
     tagline: "The whole encrypted page load",
@@ -91,6 +92,7 @@ export const securityProtocols: Protocol[] = [
 
   {
     id: "tls",
+    intro: "TLS lets a client verify the server’s identity and agree on keys to protect the data they exchange.",
     name: "TLS",
     fullName: "Transport Layer Security",
     tagline: "The handshake behind the padlock",
@@ -175,6 +177,7 @@ export const securityProtocols: Protocol[] = [
 
   {
     id: "ssh",
+    intro: "SSH opens an encrypted connection to a remote machine so you can sign in and run commands.",
     name: "SSH",
     fullName: "Secure Shell",
     tagline: "An encrypted shell on a remote machine",
@@ -263,6 +266,7 @@ export const securityProtocols: Protocol[] = [
 
   {
     id: "doh",
+    intro: "DNS over HTTPS sends a domain lookup inside an encrypted HTTPS request to a DNS resolver.",
     name: "DNS over HTTPS",
     fullName: "DNS Queries over HTTPS",
     tagline: "Hiding the lookup itself",
@@ -348,6 +352,7 @@ export const securityProtocols: Protocol[] = [
 
   {
     id: "wireguard",
+    intro: "WireGuard sets up an encrypted tunnel between peers and carries their network packets over UDP.",
     name: "WireGuard",
     fullName: "WireGuard VPN",
     tagline: "A VPN small enough to audit",

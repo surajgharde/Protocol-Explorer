@@ -1,121 +1,90 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import type { Protocol, ProtocolCategory } from "@/data/types";
-import { categories, countByCategory } from "@/data";
-import { CheckIcon, ChevronRight } from "./Icons";
+import { useEffect, useRef, useState } from "react";
+import {
+  Activity, ArrowLeftRight, ArrowRightLeft, Cable, ChevronDown, ChevronRight, Clock,
+  FileUp, Globe, Inbox, KeyRound, LockKeyhole, Mail, Network, Radio, Route,
+  Router, Send, Server, Shield, ShieldCheck, SlidersHorizontal, Terminal, Video,
+  Waypoints, Zap, type LucideIcon,
+} from "lucide-react";
+import { categories, countByCategory, type Protocol, type ProtocolCategory } from "@/data";
+
+const icons: Record<string, LucideIcon> = {
+  http: Globe, dns: Network, websocket: ArrowLeftRight, quic: Zap, smtp: Mail, imap: Inbox,
+  ftp: FileUp, webrtc: Video, tcp: ArrowRightLeft, udp: Send, ip: Waypoints, arp: Cable,
+  dhcp: Router, icmp: Activity, bgp: Route, ntp: Clock, https: LockKeyhole, tls: ShieldCheck,
+  ssh: Terminal, doh: Shield, wireguard: KeyRound,
+};
 
 export function ProtocolRail({
-  protocols,
-  selected,
-  category,
-  onCategory,
-  onSelect,
-  onSelectStep,
-  currentStep,
-  playing,
+  protocols, selected, category, onCategory, onSelect, playing,
 }: {
   protocols: Protocol[];
   selected: Protocol;
   category: ProtocolCategory | "all";
   onCategory: (id: ProtocolCategory | "all") => void;
   onSelect: (id: string) => void;
-  onSelectStep: (step: number) => void;
-  currentStep: number;
   playing: boolean;
 }) {
-  const selectedRef = useRef<HTMLLIElement>(null);
-
-  // Keep the open protocol in view when it changes from the palette or a URL.
+  const [closed, setClosed] = useState<Partial<Record<ProtocolCategory, boolean>>>({});
+  const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    selectedRef.current?.scrollIntoView({ block: "nearest" });
-  }, [selected.id]);
+    const box = list.current;
+    const active = box?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!active || !box) return;
+    if (active.offsetTop < box.scrollTop || active.offsetTop + active.clientHeight > box.scrollTop + box.clientHeight)
+      box.scrollTop = Math.max(0, active.offsetTop - box.clientHeight / 3);
+  }, [selected, category, protocols]);
 
   return (
-    <section className="panel" aria-label="Protocol catalogue">
-      <div className="panel-head">
-        <h2 className="panel-title">Internet Protocols</h2>
+    <nav className="rail panel" aria-label="Protocol catalogue">
+      <div className="rail-head">
+        <h2>Protocols</h2>
+        <span className="count">{protocols.length}</span>
+        <label className={`icon-btn filter${category === "all" ? "" : " selected"}`} title="Filter categories">
+          <SlidersHorizontal size={16} />
+          <select aria-label="Filter categories" value={category}
+            onChange={(e) => {
+              setClosed({});
+              onCategory(e.target.value as ProtocolCategory | "all");
+            }}>
+            {categories.map((cat) => (
+              <option value={cat.id} key={cat.id}>
+                {cat.id === "all" ? "All categories" : cat.label} ({countByCategory(cat.id)})
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
-
-      <div className="rail-filters">
-        {categories.map((cat) => (
-          <button
-            key={cat.id}
-            type="button"
-            className="chip"
-            aria-pressed={category === cat.id}
-            onClick={() => onCategory(cat.id)}
-          >
-            {cat.label}
-            <span className="count">{countByCategory(cat.id)}</span>
-          </button>
-        ))}
-      </div>
-
-      <ul className="rail-list" style={{ listStyle: "none", margin: 0 }}>
-        {protocols.map((protocol) => {
-          const isSelected = protocol.id === selected.id;
+      <div className="rail-list" ref={list}>
+        {categories.map(({ id, label }) => {
+          if (id === "all") return null;
+          const group = protocols.filter((p) => p.category === id);
+          if (!group.length) return null;
           return (
-            <li
-              key={protocol.id}
-              ref={isSelected ? selectedRef : undefined}
-              className={`proto${isSelected ? " is-selected" : ""}${
-                isSelected && playing ? " is-playing" : ""
-              }`}
-            >
-              <button
-                type="button"
-                className="proto-btn"
-                aria-expanded={isSelected}
-                onClick={() => onSelect(protocol.id)}
-              >
-                <span className="proto-dot" />
-                <span className="proto-text">
-                  <span className="proto-name">{protocol.name}</span>
-                  <span className="proto-tag">{protocol.tagline}</span>
-                </span>
-                <span className="proto-caret">
-                  <ChevronRight size={13} />
-                </span>
+            <div className="rail-group" key={id}>
+              <button type="button" className="category label" aria-expanded={!closed[id]}
+                onClick={() => setClosed({ ...closed, [id]: !closed[id] })}>
+                {label}<ChevronDown size={14} />
               </button>
-
-              {isSelected && (
-                <ol className="proto-steps">
-                  {protocol.steps.map((step, i) => {
-                    const done = i < currentStep;
-                    const current = i === currentStep;
-                    return (
-                      <li key={step.title}>
-                        <button
-                          type="button"
-                          className={`step-row${done ? " is-done" : ""}${
-                            current ? " is-current" : ""
-                          }`}
-                          onClick={() => onSelectStep(i)}
-                        >
-                          <span className="step-num">
-                            {done ? <CheckIcon size={10} /> : i + 1}
-                          </span>
-                          <span>
-                            <span className="step-title">{step.title}</span>
-                            <span className="step-sum">{step.summary}</span>
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ol>
-              )}
-            </li>
+              {!closed[id] && group.map((protocol) => {
+                const current = protocol === selected;
+                const Icon = icons[protocol.id] ?? Server;
+                return (
+                  <button key={protocol.id} type="button" className="proto-btn" aria-current={current}
+                    title={protocol.tagline} onClick={() => onSelect(protocol.id)}>
+                    <Icon size={17} />{protocol.name}
+                    {current && (playing ? <Radio size={16} /> : <ChevronRight size={15} />)}
+                  </button>
+                );
+              })}
+            </div>
           );
         })}
-
-        {protocols.length === 0 && (
-          <li className="rail-empty">
-            No protocol in this catalogue sits on that layer.
-          </li>
+        {!protocols.length && (
+          <button className="text-btn" onClick={() => onCategory("all")}>Show all categories</button>
         )}
-      </ul>
-    </section>
+      </div>
+    </nav>
   );
 }
