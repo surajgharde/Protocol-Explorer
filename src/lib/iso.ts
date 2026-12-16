@@ -6,10 +6,11 @@ export const radians = (angle: number) => angle * Math.PI / 180;
 const round = (n: number) => Math.round(n * 1000) / 1000;
 
 export function camera(yaw: number, pitch: number) {
-  const c = Math.cos(radians(yaw));
-  const s = Math.sin(radians(yaw));
-  const p = Math.sin(radians(pitch));
-  const up = Math.cos(radians(pitch));
+  // SVG attributes must serialize identically in Node and browser engines.
+  const c = round(Math.cos(radians(yaw)));
+  const s = round(Math.sin(radians(yaw)));
+  const p = round(Math.sin(radians(pitch)));
+  const up = round(Math.cos(radians(pitch)));
 
   const point = (x: number, y: number, z: number) =>
     [round(x * c - y * s), round((x * s + y * c) * p - z * up)].join(",");
@@ -31,7 +32,7 @@ export function floorProjection(yaw: number, pitch: number) {
   const p = Math.sin(radians(pitch));
   const base = Math.sin(radians(DEFAULT_PITCH));
   return (x: number, y: number) => ({
-    x: c * x - s * y / base,
-    y: (s * x + c * y / base) * p,
+    x: round(c * x - s * y / base),
+    y: round((s * x + c * y / base) * p),
   });
 }

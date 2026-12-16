@@ -8,7 +8,7 @@ const VIEW_W = 1000;
 const HEAD_H = 52;
 const ROW_H = 58;
 const GUTTER = 150;
-const RIGHT_PAD = 50;
+const RIGHT_PAD = 98;
 const STEP_GAP = 28;
 
 export function SequenceDiagram({
@@ -65,8 +65,12 @@ export function SequenceDiagram({
   useEffect(() => {
     const box = scroller.current;
     const row = rows[currentIndex];
-    if (!box || !row) return;
-    const scale = box.clientWidth / VIEW_W;
+    if (!box) return;
+    if (!row) {
+      box.scrollTop = 0;
+      return;
+    }
+    const scale = box.scrollWidth / VIEW_W;
     box.scrollTo({
       top: Math.max(0, row.y * scale - box.clientHeight / 2),
       behavior: "smooth",
@@ -143,7 +147,6 @@ export function SequenceDiagram({
         {rows.map((row) => {
           const visible = row.index < delivered;
           const inFlight = flight?.index === row.index;
-          if (!visible && !inFlight) return null;
 
           const from = columnX.get(row.packet.from);
           const to = columnX.get(row.packet.to);
@@ -157,7 +160,7 @@ export function SequenceDiagram({
           const isCurrent = row.index === currentIndex;
 
           return (
-            <g key={row.index}>
+            <g key={row.index} opacity={visible || inFlight ? 1 : currentIndex < 0 ? 0.8 : 0.36}>
               <text className="seq-time" x={12} y={row.y + 4}>
                 {formatTime(row.packet.t)}
               </text>

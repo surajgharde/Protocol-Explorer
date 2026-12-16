@@ -1,281 +1,285 @@
-import type { ReactNode } from "react";
+import { memo } from "react";
 import type { NodeKind } from "@/data/types";
-import { box, face, iso, line, type Vec3 } from "@/lib/iso";
+import { camera, type Camera } from "@/lib/iso";
 
-/**
- * Isometric device art for the network map.
- *
- * Every glyph is modelled standing on the floor at the glyph origin, so the
- * map can place one with a single translate and put the device's label
- * directly underneath. Shapes are built from boxes rather than hand-traced
- * paths: the projection does the perspective, which keeps twelve devices
- * looking like they came off the same drawing board.
- */
+const gradients = {
+  metal: ["#d7e4fb", "#8297bd", "#43577a"],
+  shell: ["#839ac1", "#465d80", "#2b3954"],
+  bevel: ["#98accb", "#465e84", "#1c2a43"],
+  wall: ["#394b68", "#18253c", "#0d1427"],
+  front: ["#394866", "#23304a", "#101b31"],
+  slot: ["#050c1c", "#101a30", "#1e2a42"],
+  display: ["#168e98", "#074659", "#041727"],
+  glass: ["#4277b1", "#233d78", "#0a2155"],
+  base: ["#293853", "#15233b", "#0b1021"],
+  violet: ["#bcbbfb", "#7977c0", "#454887"],
+  violetSide: ["#564b9a", "#302c62", "#221e45"],
+  ice: ["#e0f6ff", "#83caff", "#3877df"],
+  iceEdge: ["#619bff", "#2e5bb9", "#1a398e"],
+  shield: ["#85fbef", "#0ca7b6", "#12527c"],
+};
 
-function fixed(n: number) {
-  return (Math.round(n * 100) / 100).toString();
-}
-
-/** Places a sub-shape at a point in room space. The projection is linear, so
- *  translating by the projected offset is the same as modelling it there. */
-function At({ at, children }: { at: Vec3; children: ReactNode }) {
-  const p = iso(at[0], at[1], at[2]);
-  return <g transform={`translate(${fixed(p.x)} ${fixed(p.y)})`}>{children}</g>;
-}
-
-/** A solid box. The three faces carry different tints, which is what reads as
- *  depth once the outlines are all the same colour. */
-function Box({ w, d, h, z = 0 }: { w: number; d: number; h: number; z?: number }) {
-  const f = box(w, d, h, z);
+export function HardwareDefs() {
   return (
-    <>
-      <polygon className="iso-face iso-left" points={f.left} />
-      <polygon className="iso-face iso-right" points={f.right} />
-      <polygon className="iso-face iso-top" points={f.top} />
-    </>
+    <defs>
+      {Object.entries(gradients).map(([id, colors]) => (
+        <linearGradient key={id} id={id} x1="0" y1="0" x2="0.8" y2="1">
+          {colors.map((color, i) => <stop key={color} offset={i / 2} stopColor={color} />)}
+        </linearGradient>
+      ))}
+      <radialGradient id="contact">
+        <stop stopColor="#010610" stopOpacity=".98" />
+        <stop offset=".55" stopColor="#010610" stopOpacity=".64" />
+        <stop offset="1" stopColor="#010610" stopOpacity="0" />
+      </radialGradient>
+      <filter id="light" x="-150%" y="-150%" width="400%" height="400%">
+        <feGaussianBlur stdDeviation="3" />
+      </filter>
+      <filter id="bloom" x="-100%" y="-100%" width="300%" height="300%">
+        <feGaussianBlur stdDeviation="9" />
+      </filter>
+    </defs>
   );
 }
 
-/** A detail line drawn flat on the right-hand face of a box of width `w`. */
-function RightRule({ w, y1, y2, z }: { w: number; y1: number; y2: number; z: number }) {
-  return <path className="iso-detail" d={line([w / 2, y1, z], [w / 2, y2, z])} />;
-}
-
-/** A small panel on the right-hand face — a vent, a port or a lamp. */
-function RightPanel({
-  w,
-  y1,
-  y2,
-  z1,
-  z2,
-  lit,
-}: {
+type SlabProps = {
+  cam: Camera;
   w: number;
-  y1: number;
-  y2: number;
-  z1: number;
-  z2: number;
-  lit?: boolean;
+  d: number;
+  h: number;
+  z?: number;
+  lid?: string;
+  side?: string;
+  front?: string;
+  radius?: number;
+};
+
+/** A rounded, extruded enclosure. The two quadratic bends share a tangent
+ * at the front corner. The ridge picks up the overhead light. */
+function Slab({ cam, w, d, h, z = 0, lid = "shell", side = "wall", front = "front", radius = 5 }: SlabProps) {
+  const x = d / 2, y = w / 2, r = radius;
+  const p = cam.point;
+  const edge = (height: number) => {
+    const left = p(-x + r, y, height);
+    const a = p(x - r, y, height);
+    const mid = p(x - r * 0.25, y - r * 0.25, height);
+    const b = p(x, y - r, height);
+    const right = p(x, -y + r, height);
+    const l = p(x - r * 0.5, y, height);
+    const f = p(x, y - r * 0.5, height);
+    return { left, a, mid, b, right, l, f };
+  };
+  const t = edge(z + h), b = edge(z);
+  return (
+    <g strokeLinejoin="round">
+      <rect transform={cam.top(z)} x={-y} y={-x} width={w} height={d} rx={r} fill={`url(#${side})`} />
+      <path fill={`url(#${side})`} stroke={`url(#${side})`}
+        d={`M${t.left}L${t.a}Q${t.l} ${t.mid}L${b.mid}Q${b.l} ${b.a}L${b.left}Z`} />
+      <path fill={`url(#${front})`} stroke={`url(#${front})`}
+        d={`M${t.mid}Q${t.f} ${t.b}L${t.right}L${b.right}L${b.b}Q${b.f} ${b.mid}Z`} />
+      <path d={`M${t.mid}L${b.mid}`} stroke="#c7daff" strokeOpacity=".34" />
+      <rect transform={cam.top(z + h)} x={-y} y={-x} width={w} height={d} rx={r}
+        fill={`url(#${lid})`} stroke="#e1efff" strokeOpacity=".47" strokeWidth="1.5" />
+    </g>
+  );
+}
+
+function Strip({ y, width, color }: { y: number; width: number; color: string }) {
+  return (
+    <g fill={color}>
+      <rect x={-width / 2} y={y - 1} width={width} height="4" rx="2" filter="url(#light)" />
+      <rect x={-width / 2} y={y} width={width} height="2.2" rx="1" />
+    </g>
+  );
+}
+
+function Laptop({ cam }: { cam: Camera }) {
+  return (
+    <g>
+      <Slab cam={cam} w={112} d={76} h={6} lid="metal" side="bevel" front="bevel" />
+      <g transform={cam.top(6.5)}>
+        <rect x="-49" y="-30" width="98" height="40" rx="4" fill="#1c2a46" />
+        {Array.from({ length: 5 }, (_, i) => (
+          <path key={i} d={`M-46 ${-25 + i * 7.5}h92`} stroke="#566886"
+            strokeWidth="5.6" strokeDasharray="6.5 1.3" />
+        ))}
+        <rect x="-20" y="2" width="40" height="6" rx="1" fill="#576a87" />
+        <rect x="-19" y="13" width="38" height="20" rx="2.5" fill="#92a6c6" stroke="#627899" />
+      </g>
+      <g transform={cam.front(38, 0)}>
+        <rect x="-9" y="-5" width="18" height="2.1" rx="1" fill="#293b57" />
+        <rect x="38" y="-4" width="6" height="1.7" rx="1" fill="#56ffe8" />
+      </g>
+      <g transform={cam.front(-34, 6, 0.18)}>
+        <rect x="-59" y="-77" width="114" height="77" rx="6" fill="url(#metal)" stroke="#adbfdb" />
+        <rect x="-56" y="-76" width="114" height="77" rx="5" fill="#0a1221" stroke="#798eb1" />
+        <rect x="-51" y="-71" width="104" height="65" rx="2" fill="url(#display)" stroke="#3fb7cc" />
+        <path d="M-50 -70H26L-20 -7H-50Z" fill="#71f9ff" opacity=".09" />
+        <path d="M-49 -61H52" stroke="#71efff" strokeOpacity=".32" />
+        {[-44, -38, -32].map((x) => <circle key={x} cx={x} cy="-66" r="1.6" fill="#79e9e7" />)}
+        <path d="M-16 -44L-4 -34L-16 -24M3 -23H19" fill="none" stroke="#62fff0"
+          strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M-16 -44L-4 -34L-16 -24M3 -23H19" fill="none" stroke="#64fff7"
+          strokeWidth="6" filter="url(#light)" opacity=".65" />
+      </g>
+    </g>
+  );
+}
+
+function Hub({ cam, wireless }: { cam: Camera; wireless: boolean }) {
+  return (
+    <g>
+      {wireless && [-37, 37].map((y) => (
+        <g key={y} transform={`translate(${cam.point(-24, y, 0)})`}>
+          <rect x="-4" y="-71" width="8" height="65" rx="4" fill="url(#bevel)" stroke="#7488ac" />
+          <rect x="-4" y="-66" width="8" height="3" fill="#6effe6" />
+          <rect x="-5" y="-32" width="10" height="26" rx="3" fill="url(#wall)" />
+        </g>
+      ))}
+      <Slab cam={cam} w={98} d={63} h={17} z={2} radius={9} />
+      <Slab cam={cam} w={99} d={64} z={19} h={4} lid="metal" front="bevel" side="bevel" radius={9} />
+      <g transform={cam.front(32, 2)}>
+        <rect x="-39" y="-14" width="78" height="11" rx="4" fill="#070f20" />
+        {[-31, -21, -11, -1, 9, 19, 29].map((x, i) => wireless ? (
+          <rect key={x} x={x} y="-10" width="4" height="4" rx="1" fill={i < 5 ? "#58ffce" : "#547090"} />
+        ) : (
+          <rect key={x} x={x - 2} y="-12" width="8" height="7" fill="#345078" stroke="#657fb1" />
+        ))}
+      </g>
+      <g transform={cam.side(49, 2)}>
+        <path d="M-18 -9h36" strokeWidth="7" stroke="#080e1d" strokeDasharray="2 2" />
+      </g>
+      <g transform={cam.top(23.5)}>
+        <rect x="-21" y="-14" width="42" height="28" rx="8" fill="#3a506f" />
+        <Strip y={-2} width={22} color="#66ffdf" />
+      </g>
+      {wireless && (
+        <g transform={`translate(${cam.point(-5, 0, 47)})`} stroke="var(--accent)"
+          strokeWidth="4.8" fill="none" strokeLinecap="round">
+          <path d="M-20 -16Q0 -33 20 -16M-13 -8Q0 -20 13 -8M-6 0Q0 -6 6 0M0 8v.2"
+            filter="url(#light)" strokeWidth="7" opacity=".58" />
+          <path d="M-20 -16Q0 -33 20 -16M-13 -8Q0 -20 13 -8M-6 0Q0 -6 6 0M0 8v.2" />
+        </g>
+      )}
+    </g>
+  );
+}
+
+function Server({ cam, rack }: { cam: Camera; rack: boolean }) {
+  const color = rack ? "#ba9aff" : "#49ffdb";
+  const units = rack ? 3 : 4;
+  const depth = rack ? 60 : 67;
+  const width = rack ? 77 : 73;
+  const gap = rack ? 5 : 2;
+  const height = rack ? 20 : 23;
+  return (
+    <g>
+      {Array.from({ length: units }, (_, i) => {
+        const z = (height + gap) * i;
+        return (
+          <g key={i}>
+            {i > 0 && <Slab cam={cam} w={width - 12} d={depth - 12} z={z - gap - 2} h={gap + 2} lid="slot" />}
+            <Slab cam={cam} w={width} d={depth} h={height} z={z}
+              lid={rack ? "violet" : "metal"} side={rack ? "violetSide" : "wall"} />
+            <g transform={cam.front(depth / 2, z)}>
+              <rect x="-30" y={3 - height} width="60" height={height - 6} rx="3.5" fill="url(#slot)" />
+              <Strip y={-height / 2 - 1} width={rack ? 29 : 24} color={color} />
+              <circle cx="-22" cy={-height / 2} r="2.5" fill={color} />
+              <path d={`M19 ${-height / 2}h8`} stroke="#697b9a" strokeWidth="6" strokeDasharray="1.5 1.5" />
+            </g>
+            <g transform={cam.side(width / 2, z)}>
+              <path d={`M-19 ${-height / 2}h38`} stroke="#0c1327" strokeWidth="8" strokeDasharray="2 2" />
+              <path d="M-22 -1h44" stroke={color} opacity={rack ? 0.8 : 0.35} strokeWidth="1.7" />
+            </g>
+          </g>
+        );
+      })}
+      <g transform={cam.top(units * (height + gap) - gap + 0.5)}>
+        <rect x="-23" y="-18" width="46" height="36" rx="7" fill="#132340" opacity=".28" />
+        {rack ? (
+          <path d="M-11 8V-6H11V8M0 -6V-12M-16 9H-6M6 9H16M-5 -12H5"
+            fill="none" stroke="#f2e3ff" strokeWidth="4" strokeLinecap="round" />
+        ) : (
+          <g stroke="#e2faff" strokeWidth="2.5" fill="none">
+            <circle r="14" /><ellipse rx="6" ry="14" /><path d="M-14 0H14" />
+          </g>
+        )}
+      </g>
+    </g>
+  );
+}
+
+function Cloud({ cam }: { cam: Camera }) {
+  const outline = "M-35 1C-66 1-67-41-41-44C-35-79 12-78 22-51C38-56 48-43 47-32C69-23 60 1 44 1Z";
+  return (
+    <g>
+      <ellipse rx="54" ry={54 * cam.p} fill="#518fff" fillOpacity=".12" stroke="#579aff" strokeDasharray="5 5" />
+      <ellipse rx="39" ry={39 * cam.p} fill="#499bff" fillOpacity=".14" stroke="#8ccaff" opacity=".6" />
+      <g transform={`translate(0 -16) skewY(${-cam.p * 12})`}>
+        <path d={outline} fill="#458aff" filter="url(#bloom)" />
+        <path d={outline} transform="translate(-7 -6)" fill="url(#iceEdge)" stroke="#91cdff" strokeWidth="2" />
+        <path d={outline} fill="url(#iceEdge)" stroke="#75acff" strokeWidth="2.5" />
+        <path d={outline} transform="translate(2 -4)" fill="url(#ice)" stroke="#c7edff" strokeWidth="1.8" />
+        <path d="M-33 -47C-27 -72 8 -74 17 -52" fill="none" stroke="#ecfaff" strokeWidth="4" opacity=".7" />
+        <g transform="translate(0 -34)" fill="none" stroke="white" strokeWidth="2.2" opacity=".95">
+          <circle r="16" /><ellipse rx="7" ry="16" /><path d="M-16 0H16M-13 -9H13M-13 9H13" />
+        </g>
+      </g>
+    </g>
+  );
+}
+
+function Gateway({ cam }: { cam: Camera }) {
+  const path = "M0 -98L37 -83V-55Q37 -22 0 -7Q-37 -22 -37 -55V-83Z";
+  return (
+    <g>
+      <Slab cam={cam} w={65} d={50} h={9} />
+      <path d={path} transform="translate(-6 -3)" fill="url(#glass)" stroke="#7294f0" />
+      <path d={path} fill="url(#shield)" stroke="#a1fef6" strokeWidth="2" />
+      <path d="M-15 -52L-5 -42L16 -65" stroke="white" strokeWidth="6" fill="none" strokeLinecap="round" />
+    </g>
+  );
+}
+
+export const IsoGlyph = memo(function IsoGlyph({ kind, yaw, pitch }: {
+  kind: NodeKind;
+  yaw: number;
+  pitch: number;
 }) {
-  const x = w / 2;
-  return (
-    <polygon
-      className={lit ? "iso-lamp" : "iso-panel"}
-      points={face([x, y1, z1], [x, y2, z1], [x, y2, z2], [x, y1, z2])}
-    />
-  );
-}
-
-/** One rack unit: a shallow box with a vent and a lamp on its face. */
-function RackUnit({ z }: { z: number }) {
-  return (
-    <>
-      <Box w={46} d={46} h={22} z={z} />
-      <RightPanel w={46} y1={-16} y2={-11} z1={z + 7} z2={z + 15} lit />
-      <RightRule w={46} y1={-5} y2={17} z={z + 8} />
-      <RightRule w={46} y1={-5} y2={17} z={z + 13} />
-    </>
-  );
-}
-
-export function IsoGlyph({ kind }: { kind: NodeKind }) {
+  const cam = camera(yaw + 53, pitch);
   switch (kind) {
-    /* --- a stack of rack units, the busiest glyph on the map ------------- */
-    case "rack":
-      return (
-        <g>
-          <RackUnit z={0} />
-          <RackUnit z={28} />
-          <RackUnit z={56} />
-        </g>
-      );
-
-    /* --- one tall machine ------------------------------------------------ */
-    case "server":
-      return (
-        <g>
-          <Box w={46} d={46} h={84} />
-          <RightPanel w={46} y1={-16} y2={-10} z1={66} z2={76} lit />
-          <RightRule w={46} y1={-4} y2={17} z={70} />
-          <RightRule w={46} y1={-4} y2={17} z={74} />
-          <RightPanel w={46} y1={-16} y2={17} z1={38} z2={56} />
-          <RightPanel w={46} y1={-16} y2={17} z1={12} z2={30} />
-          <path className="iso-detail" d={line([-16, 23, 16], [16, 23, 16])} />
-          <path className="iso-detail" d={line([-16, 23, 46], [16, 23, 46])} />
-          <path className="iso-detail" d={line([-16, 23, 68], [16, 23, 68])} />
-        </g>
-      );
-
-    /* --- router: a flat box with an antenna ------------------------------ */
-    case "router":
-      return (
-        <g>
-          <Box w={74} d={56} h={16} />
-          {/* The antenna is the silhouette that tells a router from a switch. */}
-          <path className="iso-mast" d={line([-24, -16, 16], [-24, -16, 48])} />
-          <At at={[-24, -16, 50]}>
-            <circle className="iso-tip" r="3.4" />
-          </At>
-          <RightPanel w={74} y1={-18} y2={-10} z1={4} z2={11} />
-          <RightPanel w={74} y1={-6} y2={2} z1={4} z2={11} />
-          <RightPanel w={74} y1={6} y2={14} z1={4} z2={11} />
-          <polygon className="iso-lamp" points={face([14, -20, 16], [20, -20, 16], [20, -14, 16], [14, -14, 16])} />
-          <polygon className="iso-panel" points={face([14, -8, 16], [20, -8, 16], [20, -2, 16], [14, -2, 16])} />
-        </g>
-      );
-
-    /* --- switch: the same slab, ports instead of an antenna -------------- */
-    case "switch":
-      return (
-        <g>
-          <Box w={80} d={50} h={14} />
-          {[-20, -10, 0, 10, 20].map((y) => (
-            <RightPanel key={y} w={80} y1={y - 3.5} y2={y + 3.5} z1={3} z2={10} />
-          ))}
-          <path className="iso-detail" d={line([-26, 25, 7], [26, 25, 7])} />
-        </g>
-      );
-
-    /* --- laptop: a slab with a lid leaning back -------------------------- */
     case "laptop":
     case "client":
-      return (
-        <g>
-          <Box w={66} d={46} h={4} />
-          {/* Keyboard well and trackpad, flat on the lid of the base. */}
-          <polygon className="iso-panel" points={face([-26, -8, 4], [26, -8, 4], [26, 10, 4], [-26, 10, 4])} />
-          <polygon className="iso-panel" points={face([-8, 14, 4], [8, 14, 4], [8, 20, 4], [-8, 20, 4])} />
-          {/* The lid: bottom edge on the back of the base, top edge pushed
-              further back, which is what makes it read as open. */}
-          <polygon
-            className="iso-face iso-lid"
-            points={face([-29, -23, 4], [29, -23, 4], [29, -35, 46], [-29, -35, 46])}
-          />
-          <polygon
-            className="iso-screen"
-            points={face([-24, -24, 8], [24, -24, 8], [24, -34, 42], [-24, -34, 42])}
-          />
-          <path className="iso-detail" d={line([-18, -27, 18], [10, -27, 18])} />
-          <path className="iso-detail" d={line([-18, -29, 25], [16, -29, 25])} />
-          <path className="iso-detail" d={line([-18, -31, 32], [4, -31, 32])} />
-        </g>
-      );
-
-    /* --- phone ----------------------------------------------------------- */
-    case "phone":
-      return (
-        <g>
-          <Box w={24} d={13} h={46} />
-          <polygon
-            className="iso-screen"
-            points={face([12, -4, 8], [12, 4.5, 8], [12, 4.5, 40], [12, -4, 40])}
-          />
-          <path className="iso-detail" d={line([12, -1, 5], [12, 2, 5])} />
-        </g>
-      );
-
-    /* --- cloud: the one glyph the camera does not apply to ---------------- */
+      return <Laptop cam={cam} />;
+    case "router":
+    case "switch":
+      return <Hub cam={cam} wireless={kind === "router"} />;
+    case "server":
+    case "rack":
+      return <Server cam={cam} rack={kind === "rack"} />;
     case "cloud":
-      return (
-        <g>
-          <path
-            className="iso-cloud"
-            d="M-40 12 C-60 12 -60 -14 -41 -17 C-44 -40 -12 -47 -2 -30 C7 -45 36 -40 33 -19 C52 -16 52 12 33 12 Z"
-          />
-          <circle className="iso-globe" cx="-2" cy="-5" r="15" />
-          <ellipse className="iso-detail" cx="-2" cy="-5" rx="6.4" ry="15" fill="none" />
-          <path className="iso-detail" d="M-16.4 -10 H12.4 M-16.4 0 H12.4" />
-        </g>
-      );
-
-    /* --- camera: body with a lens barrel on the front --------------------- */
-    case "camera":
-      return (
-        <g>
-          <Box w={30} d={22} h={8} />
-          <Box w={34} d={26} h={22} z={8} />
-          <At at={[17, 0, 19]}>
-            <circle className="iso-lens" r="7" />
-            <circle className="iso-tip" r="2.6" />
-          </At>
-          <polygon className="iso-lamp" points={face([17, -10, 24], [17, -6, 24], [17, -6, 28], [17, -10, 28])} />
-        </g>
-      );
-
-    /* --- display --------------------------------------------------------- */
+      return <Cloud cam={cam} />;
+    case "shield":
+      return <Gateway cam={cam} />;
+    case "phone":
     case "tv":
       return (
         <g>
-          <Box w={28} d={20} h={5} />
-          <Box w={10} d={8} h={12} z={5} />
-          <Box w={72} d={9} h={44} z={17} />
-          <polygon
-            className="iso-screen"
-            points={face([36, -3, 22], [36, 3.5, 22], [36, 3.5, 56], [36, -3, 56])}
-          />
-          <path className="iso-detail" d={line([-30, 4.5, 20], [30, 4.5, 20])} />
+          <Slab cam={cam} w={kind === "phone" ? 38 : 94} d={12} h={68} />
+          <rect transform={cam.front(6, 0)} x={kind === "phone" ? -15 : -42} y="-63"
+            width={kind === "phone" ? 30 : 84} height="56" rx="3" fill="url(#display)" />
         </g>
       );
-
-    /* --- shield: a firewall or gateway ------------------------------------ */
-    case "shield":
-      return (
-        <g>
-          <Box w={34} d={26} h={5} />
-          <At at={[0, 0, 7]}>
-            <path
-              className="iso-shield"
-              d="M0 -46 L24 -35 L24 -14 C24 2 12 12 0 17 C-12 12 -24 2 -24 -14 L-24 -35 Z"
-            />
-            <path className="iso-check" d="M-10 -16 L-3 -8 L11 -26" />
-          </At>
-        </g>
-      );
-
-    /* --- printer ---------------------------------------------------------- */
+    case "camera":
     case "printer":
       return (
         <g>
-          <Box w={58} d={44} h={26} />
-          {/* A sheet resting in the output tray. */}
-          <polygon className="iso-paper" points={face([-18, -14, 28], [18, -14, 28], [18, 2, 28], [-18, 2, 28])} />
-          <RightPanel w={58} y1={-14} y2={14} z1={8} z2={13} />
-          <polygon className="iso-lamp" points={face([29, -18, 17], [29, -14, 17], [29, -14, 21], [29, -18, 21])} />
-        </g>
-      );
-
-    /* --- anything new in the data still gets a solid --------------------- */
-    default:
-      return (
-        <g>
-          <Box w={48} d={48} h={34} />
+          <Slab cam={cam} w={78} d={57} h={40} />
+          <g transform={cam.front(29, 0)}>
+            {kind === "printer" ? <Strip y={-20} width={55} color="#7affec" />
+              : <circle cy="-20" r="14" stroke="#83d5ff" strokeWidth="3" fill="url(#glass)" />}
+          </g>
         </g>
       );
   }
-}
-
-/**
- * Roughly how far each glyph reaches from its origin, so the map can stop a
- * wire short of a device and drop its label clear of the base.
- */
-export function glyphReach(kind: NodeKind) {
-  switch (kind) {
-    case "rack":
-    case "server":
-      return { wire: 46, label: 32 };
-    case "router":
-    case "switch":
-      return { wire: 52, label: 24 };
-    case "laptop":
-    case "client":
-      return { wire: 50, label: 26 };
-    case "cloud":
-      return { wire: 54, label: 20 };
-    case "tv":
-      return { wire: 46, label: 20 };
-    case "phone":
-      return { wire: 30, label: 14 };
-    default:
-      return { wire: 42, label: 24 };
-  }
-}
+});
