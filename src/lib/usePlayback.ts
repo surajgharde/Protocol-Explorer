@@ -9,7 +9,7 @@ const FLIGHT_MS = 1100;
 const DWELL_MS = 260;
 
 export interface PlaybackState {
-  /** How many packets have fully landed — also the capture table's length. */
+  /** How many packets have fully landed. */
   delivered: number;
   /** The packet currently crossing the diagram, if any. */
   flight: { packet: Packet; index: number; progress: number } | null;

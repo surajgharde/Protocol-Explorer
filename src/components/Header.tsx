@@ -1,6 +1,7 @@
 "use client";
 
 import { ChevronDown, Keyboard, Layers, Moon, PanelBottom, PanelLeft, PanelRight, Search, Sun } from "lucide-react";
+import { BrandMark } from "./Icons";
 import { availableLayers, layerNames } from "@/data";
 
 export function Header({
@@ -19,13 +20,7 @@ export function Header({
   return (
     <header className="header">
       <h1 className="brand">
-        <svg viewBox="0 0 36 38" width="34" height="36" aria-hidden="true">
-          <path fill="currentColor" d="M18 1 34 10 18 19 2 10Z" />
-          <path fill="currentColor" opacity=".85" d="M2 13 16.6 21.3V37L2 28.6Z" />
-          <path fill="currentColor" opacity=".55" d="M34 13 19.4 21.3V37L34 28.6Z" />
-          <path fill="var(--panel)" d="M10 10 18 5.6 26 10 18 14.4Z" />
-          <path fill="var(--panel)" d="M2 19.2 10.8 24.3V28L2 23ZM34 19.2 25.2 24.3V28L34 23Z" />
-        </svg>
+        <BrandMark />
         <span>Protocol <em>Explorer</em></span>
       </h1>
       <div className="header-search">

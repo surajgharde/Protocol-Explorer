@@ -1,193 +1,250 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { Minus, Move3d, Plus, Scan } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Minus, Plus, RotateCcw, RotateCw, Scan } from "lucide-react";
 import type { Packet, Protocol } from "@/data/types";
-import { camera, DEFAULT_PITCH } from "@/lib/iso";
-import { layoutNetwork } from "@/lib/networkLayout";
+import { camera } from "@/lib/iso";
+import { placeLabels } from "@/lib/networkLayout";
+import type { NetworkScene } from "@/lib/networkScene";
+import { useNetworkCamera } from "@/lib/useNetworkCamera";
 import { kindColor } from "@/lib/packetKinds";
-import { buildAdjacency, hopAlong, routeBetween, wireKey, type Point } from "@/lib/routing";
+import { buildAdjacency, hopAlong, routeBetween, wireKey } from "@/lib/routing";
 import { HardwareDefs, IsoGlyph } from "./IsoGlyph";
+import { DeviceInspector } from "./DeviceInspector";
 
-const home = { yaw: 0, pitch: DEFAULT_PITCH, zoom: 100, x: 0, y: 0 };
-const clamp = (v: number, max: number) => Math.max(-max, Math.min(max, v));
-
-export function NetworkDiagram({ protocol, flight, lastPacket, stepIndex, overview }: {
+export function NetworkDiagram({ protocol, flight, lastPacket, stepIndex, overview, selected, onInspect }: {
   protocol: Protocol;
   flight: { packet: Packet; progress: number } | null;
   lastPacket: Packet | null;
   stepIndex: number;
   overview: boolean;
+  selected: string | null;
+  onInspect: (id: string | null) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ width: 800, height: 440 });
-  const [view, setView] = useState(home);
-  const drag = useRef<{ start: Point; view: typeof home } | null>(null);
+  const [scene, setScene] = useState<NetworkScene | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const { width, height } = size;
+  const orbit = useNetworkCamera(protocol, width, height, selected);
+  const { frame, layout, zoom, yaw, pitch, stacked, cardSize } = orbit;
+  const { nodes, positions } = layout;
+  const inspected = protocol.nodes.find((node) => node.id === selected);
+  const cam = camera(yaw + 45, pitch);
+  const angle = ((Math.round(yaw) % 360) + 360) % 360;
 
-  useEffect(() => {
-    const el = container.current!;
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry.contentRect;
-      if (width && height) setSize({ width, height });
-    });
-    observer.observe(el);
+  useLayoutEffect(() => {
+    const element = container.current!;
+    function measure({ width, height }: DOMRectReadOnly) {
+      if (width && height) setSize((old) =>
+        old.width === width && old.height === height ? old : { width, height });
+    }
+    measure(element.getBoundingClientRect());
+    const observer = new ResizeObserver(([entry]) => measure(entry.contentRect));
+    observer.observe(element);
     return () => observer.disconnect();
   }, []);
 
-  const { width, height } = size;
-  const { yaw, pitch, zoom, x, y } = view;
-  const { nodes, positions, scale } = useMemo(
-    () => layoutNetwork(protocol, width, height, yaw, pitch),
-    [protocol, width, height, yaw, pitch],
-  );
-  const magnification = scale * zoom / 100;
-  const cam = camera(yaw + 45, pitch);
-  const labelScale = Math.min(1.85, Math.max(.8, 1 / scale));
+  // The SVG devices double as the first paint and a fallback for browsers
+  // without WebGL. Do not keep a render loop running while the lesson is idle.
+  useEffect(() => {
+    const el = canvas.current!;
+    let active = true;
+    let renderer: NetworkScene | null = null;
+    function lost(e: Event) {
+      e.preventDefault();
+      setScene(null);
+    }
+    function restored() { if (active) setScene(renderer); }
+    el.addEventListener("webglcontextlost", lost);
+    el.addEventListener("webglcontextrestored", restored);
+    import("@/lib/networkScene").then(({ createNetworkScene }) => {
+      if (!active) return;
+      renderer = createNetworkScene(el, protocol);
+      setScene(renderer);
+    }).catch((error) => console.warn("Using SVG network view", error));
+    return () => {
+      active = false;
+      el.removeEventListener("webglcontextlost", lost);
+      el.removeEventListener("webglcontextrestored", restored);
+      renderer?.dispose();
+    };
+  }, [protocol]);
+
   const adjacency = useMemo(
     () => buildAdjacency(protocol.links, (id) => protocol.nodes.some((node) => node.id === id)),
     [protocol],
   );
   const packet = flight?.packet ?? lastPacket;
   const route = useMemo(() => {
+    if (selected) return [selected];
     if (packet) return routeBetween(packet.from, packet.to, adjacency);
     if (overview) return [];
     const before = protocol.packets.filter((p) => p.step < stepIndex).at(-1);
     return [before?.to ?? protocol.packets[0]?.from];
-  }, [protocol, packet, stepIndex, overview, adjacency]);
-  const points = route.flatMap((id) => positions.get(id) ?? []);
-  const tint = packet ? kindColor(packet.kind) : "var(--accent)";
-  const motion = flight && points.length > 1 ? hopAlong(points, flight.progress, 30) : null;
+  }, [protocol, packet, stepIndex, overview, adjacency, selected]);
+  const tint = packet && !selected ? kindColor(packet.kind) : "var(--accent)";
+  const motion = useMemo(() => {
+    const points = route.flatMap((id) => positions.get(id) ?? []);
+    return flight && points.length > 1 ? hopAlong(points, flight.progress, 30) : null;
+  }, [flight, positions, route]);
 
-  function move(e: PointerEvent<SVGSVGElement>) {
-    if (!drag.current || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-    const { start, view: initial } = drag.current;
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    if (initial.zoom > 100) {
-      const range = (initial.zoom - 100) / 200;
-      setView({ ...initial, x: clamp(initial.x + dx, width * range), y: clamp(initial.y + dy, height * range) });
-    } else {
-      setView({
-        ...initial,
-        yaw: clamp(initial.yaw + dx * .16, 18),
-        pitch: DEFAULT_PITCH + clamp(initial.pitch - DEFAULT_PITCH - dy * .13, 9),
-      });
-    }
+  useLayoutEffect(() => {
+    scene?.draw({ width, height, frame, layout, yaw, pitch, route, inspected: selected, motion });
+  }, [scene, width, height, frame, layout, yaw, pitch, route, selected, motion]);
+
+  const labels = useMemo(() => selected ? [] : placeLabels(layout, frame, width, height, pitch),
+    [selected, layout, frame, width, height, pitch]);
+
+  function pick(e: React.PointerEvent<HTMLDivElement>) {
+    if (scene) return scene.pick(e.clientX, e.clientY);
+    // Pointer capture retargets pointerup to the viewport.
+    return document.elementFromPoint(e.clientX, e.clientY)?.closest("[data-device]")?.getAttribute("data-device") ?? null;
   }
 
-  function changeZoom(delta: number) {
-    setView((v) => ({ ...v, zoom: v.zoom + delta, x: 0, y: 0 }));
+  function inspect(id: string | null) {
+    setHovered(null);
+    onInspect(id);
   }
 
   return (
-    <div className="network" ref={container}>
-      <svg className="map-svg" width="100%" height="100%" viewBox={`0 0 ${width} ${height}`} role="img"
-        aria-label={`3D network map for ${protocol.name}. ${nodes.map((n) => n.label).join(", ")}`}
-        onPointerDown={(e) => {
-          if (!e.isPrimary || e.button !== 0) return;
-          drag.current = { start: { x: e.clientX, y: e.clientY }, view };
-          e.currentTarget.setPointerCapture(e.pointerId);
+    <div className="network" ref={container} data-inspecting={!!inspected} data-stacked={stacked}
+      style={{ "--card-size": `${cardSize}px` } as CSSProperties}>
+      <div className="orbit-surface" role="group" aria-label={`3D network map for ${protocol.name}`}
+        data-hover={!!hovered && !selected}
+        onPointerDown={orbit.startDrag}
+        onPointerMove={(e) => {
+          if (orbit.move(e)) setHovered(null);
+          else if (!selected && e.pointerType !== "touch") setHovered(pick(e));
         }}
-        onPointerMove={move}
-        onLostPointerCapture={() => { drag.current = null; }}
-        onDoubleClick={() => setView(home)}
-      >
-        <HardwareDefs />
-        <defs>
-          <pattern id="floor" width="52" height="52" patternUnits="userSpaceOnUse"
-            patternTransform={cam.top(0)}>
-            <path d="M0 52V0H52" stroke="var(--grid)" fill="none" strokeWidth="2" />
-            <circle r="2.2" fill="var(--grid-point)" />
-          </pattern>
-          <radialGradient id="fade">
-            <stop stopColor="white" /><stop offset=".67" stopColor="white" stopOpacity=".78" />
-            <stop offset="1" stopColor="white" stopOpacity=".08" />
-          </radialGradient>
-          <mask id="vignette"><rect width="100%" height="100%" fill="url(#fade)" /></mask>
-        </defs>
-        <g mask="url(#vignette)">
-          <g transform={`translate(${width / 2 + x} ${height / 2 + y}) scale(${magnification})`}>
-            <rect x="-3000" y="-3000" width="6000" height="6000" fill="url(#floor)" />
-          </g>
-        </g>
-        <g transform={`translate(${width / 2 + x} ${height / 2 + y}) scale(${magnification})`}>
-          {protocol.links.map(({ from, to, style }) => {
-            const a = positions.get(from), b = positions.get(to);
-            if (!a || !b) return null;
-            const start = route.indexOf(from), end = route.indexOf(to);
-            const live = Math.abs(start - end) === 1 && start >= 0 && end >= 0;
-            const wire = live ? tint : style === "dashed" ? "var(--dashed)" : "var(--wire)";
-            const reverse = live && start > end;
-            const line = reverse ? `M${b.x} ${b.y}L${a.x} ${a.y}` : `M${a.x} ${a.y}L${b.x} ${b.y}`;
-            return (
-              <g key={wireKey(from, to)} stroke={wire} fill="none" strokeLinecap="round"
-                className={`cable${route.length && !live ? " dim" : ""}`}>
-                <path d={line} strokeWidth={live ? 12 : 7} opacity=".15" filter="url(#light)" />
-                <path d={line} strokeWidth={live ? 3.4 : 2.2}
-                  strokeDasharray={!live && style === "dashed" ? "7 8" : undefined} />
-                {(live || style !== "dashed") && (
-                  <path d={line} className={live && flight ? "flow" : ""} strokeDasharray="2 49"
-                    strokeWidth={live ? 5.5 : 4} stroke="var(--signal)" />
-                )}
-                {live && (
-                  <g transform={`translate(${(a.x + b.x) / 2} ${(a.y + b.y) / 2}) rotate(${
-                    Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI + (reverse ? 180 : 0)})`}>
-                    <path d="M-4 -6L4 0L-4 6" strokeWidth="4" strokeLinejoin="round" />
-                  </g>
-                )}
-              </g>
-            );
-          })}
-          {nodes.map((node) => {
-            const active = route.includes(node.id);
-            const glow = active ? tint : node.kind === "rack" ? "#9982ff" : node.kind === "cloud" ? "#398aff" : "#32e5cd";
-            const busy = motion?.dwelling && route[motion.segment] === node.id;
-            const reach = node.kind === "laptop" ? 78 : 64;
-            const labelY = reach * cam.p + 7 + 12 * labelScale;
-            return (
-              <g key={node.id} className={`device${route.length && !active ? " dim" : ""}`}
-                transform={`translate(${node.x} ${node.y})`}>
-                <ellipse rx={reach * 1.19} ry={reach * cam.p * 1.15}
-                  fill={glow} opacity={active ? .42 : .19} filter="url(#bloom)" />
-                <ellipse className="shadow" rx={reach * 1.12} ry={reach * cam.p} fill="url(#contact)" cy="6" />
-                {active && <ellipse rx={reach} ry={reach * cam.p} fill="none" stroke={tint}
-                  strokeWidth={busy ? 5 : 2} opacity=".85" />}
-                <IsoGlyph kind={node.kind} yaw={yaw} pitch={pitch} />
-                <g transform={`translate(0 ${labelY}) scale(${labelScale})`} textAnchor="middle">
-                  <text className="node-label" fill={active ? tint : "var(--ink)"}>{node.label}</text>
-                  {node.sublabel && <text className="node-sub" y="16">{node.sublabel}</text>}
-                </g>
-              </g>
-            );
-          })}
-          {motion && (
-            <g transform={`translate(${motion.x} ${motion.y - motion.lift - 9})`}>
-              <ellipse cy={motion.lift + 10} rx="12" ry="5" fill={tint} filter="url(#light)" />
-              <circle r="16" fill={tint} opacity=".65" filter="url(#light)" />
-              <g stroke="white" strokeWidth="1.4" fill={tint} strokeLinejoin="round">
-                <path d="M0 -12 11 -6 11 6 0 12 -11 6 -11 -6Z" />
-                <path d="M0 0 11 -6V6L0 12Z" fill="#001f44" fillOpacity=".35" />
-                <path d="M0 0 -11 -6 0 -12 11 -6Z" fill="white" fillOpacity=".35" />
-              </g>
+        onPointerLeave={() => setHovered(null)}
+        onPointerUp={(e) => {
+          if (!orbit.finishDrag(e)) return;
+          const hit = pick(e);
+          if (!hit || !selected) inspect(hit);
+        }}
+        onLostPointerCapture={orbit.cancelDrag}>
+        <svg className="map-svg" width="100%" height="100%" viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+          <HardwareDefs />
+          <defs>
+            <pattern id="floor" width="52" height="52" patternUnits="userSpaceOnUse"
+              patternTransform={cam.top(0)}>
+              <path d="M0 52V0H52" stroke="var(--grid)" fill="none" strokeWidth="2" />
+              <circle r="2.2" fill="var(--grid-point)" />
+            </pattern>
+            <radialGradient id="fade">
+              <stop stopColor="white" /><stop offset=".67" stopColor="white" stopOpacity=".78" />
+              <stop offset="1" stopColor="white" stopOpacity=".08" />
+            </radialGradient>
+            <mask id="vignette"><rect width="100%" height="100%" fill="url(#fade)" /></mask>
+          </defs>
+          <g mask="url(#vignette)">
+            <g transform={`translate(${frame.x} ${frame.y}) scale(${frame.scale})`}>
+              <rect x="-3000" y="-3000" width="6000" height="6000" fill="url(#floor)" />
             </g>
-          )}
-        </g>
-      </svg>
+          </g>
+          <g transform={`translate(${frame.x} ${frame.y}) scale(${frame.scale})`}>
+            {!selected && protocol.links.map(({ from, to, style }) => {
+              const a = positions.get(from), b = positions.get(to);
+              if (!a || !b) return null;
+              const start = route.indexOf(from), end = route.indexOf(to);
+              const live = Math.abs(start - end) === 1 && start >= 0 && end >= 0;
+              const wire = live ? tint : style === "dashed" ? "var(--dashed)" : "var(--wire)";
+              const reverse = live && start > end;
+              const line = reverse ? `M${b.x} ${b.y}L${a.x} ${a.y}` : `M${a.x} ${a.y}L${b.x} ${b.y}`;
+              return (
+                <g key={wireKey(from, to)} stroke={wire} fill="none" strokeLinecap="round"
+                  className={`cable${route.length && !live ? " dim" : ""}`}>
+                  <path d={line} strokeWidth={live ? 12 : 7} opacity=".15" filter="url(#light)" />
+                  <path d={line} strokeWidth={live ? 3.4 : 2.2}
+                    strokeDasharray={!live && style === "dashed" ? "7 8" : undefined} />
+                  {(live || style !== "dashed") && (
+                    <path d={line} className={live && flight ? "flow" : ""} strokeDasharray="2 49"
+                      strokeWidth={live ? 5.5 : 4} stroke="var(--signal)" />
+                  )}
+                  {live && (
+                    <g transform={`translate(${(a.x + b.x) / 2} ${(a.y + b.y) / 2}) rotate(${
+                      Math.atan2(b.y - a.y, b.x - a.x) * 180 / Math.PI + (reverse ? 180 : 0)})`}>
+                      <path d="M-4 -6L4 0L-4 6" strokeWidth="4" strokeLinejoin="round" />
+                    </g>
+                  )}
+                </g>
+              );
+            })}
+
+            {nodes.map((node) => {
+              if (selected && selected !== node.id) return null;
+              const active = route.includes(node.id);
+              const glow = active ? tint : node.kind === "rack" ? "#9982ff" : node.kind === "cloud" ? "#398aff" : "#32e5cd";
+              const busy = motion?.dwelling && route[motion.segment] === node.id;
+              const reach = node.kind === "laptop" ? 78 : 64;
+              return (
+                <g key={node.id} data-device={node.id} className={`device${route.length && !active ? " dim" : ""}`}
+                  transform={`translate(${node.x} ${node.y})`}>
+                  <ellipse rx={reach * 1.19} ry={reach * cam.p * 1.15}
+                    fill={glow} opacity={active ? .38 : .19} filter="url(#bloom)" />
+                  <ellipse className="shadow" rx={reach * 1.12} ry={reach * cam.p} fill="url(#contact)" cy="6" />
+                  {(active || hovered === node.id) &&
+                    <ellipse rx={reach} ry={reach * cam.p} fill="none" stroke={active ? tint : glow}
+                      strokeWidth={busy ? 5 : 2} opacity=".85" />}
+                  {!scene && <IsoGlyph kind={node.kind} yaw={0} pitch={pitch} />}
+                </g>
+              );
+            })}
+            {motion && (
+              <g transform={`translate(${motion.x} ${motion.y})`}>
+                <ellipse rx="12" ry="5" fill={tint} filter="url(#light)" />
+                {!scene && <circle cy={-motion.lift - 9} r="10" fill={tint} stroke="white" strokeWidth="2" />}
+              </g>
+            )}
+          </g>
+          {labels.map(({ node, x, centerY, anchorX, anchorY, offset }) => offset && (
+            <line key={node.id} stroke="var(--ink-faint)" opacity=".65" strokeDasharray="2 3"
+              x1={anchorX} y1={anchorY} x2={x} y2={centerY} />
+          ))}
+        </svg>
+        <canvas className="hardware" ref={canvas} style={{ color: tint }} hidden={!scene} aria-hidden="true" />
+      </div>
+      {labels.map(({ node, x, y, offset }) => (
+        <button key={node.id} className="device-label" data-offset={offset}
+          aria-label={`Inspect ${node.label}`} title={`Explore ${node.label} in ${protocol.name}`}
+          style={{ left: x, top: y, color: route.includes(node.id) ? tint : undefined }}
+          onPointerEnter={() => setHovered(node.id)} onPointerLeave={() => setHovered(null)}
+          onFocus={() => setHovered(node.id)} onBlur={() => setHovered(null)}
+          onClick={() => inspect(node.id)}>
+          <span>{node.label}</span>
+          {node.sublabel && <small>{node.sublabel}</small>}
+        </button>
+      ))}
+      {inspected && <DeviceInspector protocol={protocol} node={inspected} onInspect={inspect} />}
+
       <div className="map-foot">
-        {packet ? (
+        <div className="zoom orbit-controls">
+          <button className="icon-btn" aria-label="Rotate left" title="Rotate left 45°" onClick={() => orbit.rotate(-45)}>
+            <RotateCcw size={15} />
+          </button>
+          <span aria-label="Camera angle">{angle}°</span>
+          <button className="icon-btn" aria-label="Rotate right" title="Rotate right 45°" onClick={() => orbit.rotate(45)}>
+            <RotateCw size={15} />
+          </button>
+        </div>
+        {packet && !inspected ? (
           <span className="map-packet" style={{ color: tint }}><i />{packet.label}</span>
         ) : (
-          <span className="hint" data-pan={zoom > 100}><Move3d size={16} />Drag to {zoom > 100 ? "pan" : "rotate"}</span>
+          <span className="hint">Drag to rotate{!selected && <span>Select a device</span>}</span>
         )}
-        <div className="zoom">
-          <button className="icon-btn" aria-label="Zoom out" disabled={zoom <= 60} onClick={() => changeZoom(-20)}>
+        <div className="zoom zoom-controls">
+          <button className="icon-btn" aria-label="Zoom out" disabled={zoom <= 60} onClick={() => orbit.changeZoom(-20)}>
             <Minus size={15} />
           </button>
           <span>{zoom}%</span>
-          <button className="icon-btn" aria-label="Zoom in" disabled={zoom >= 200} onClick={() => changeZoom(20)}>
-            <Plus size={15} />
-          </button>
-          <button className="icon-btn" aria-label="Reset camera" title="Reset camera" onClick={() => setView(home)}>
+          <button className="icon-btn" aria-label="Zoom in" disabled={zoom >= (selected ? 200 : 240)}
+            onClick={() => orbit.changeZoom(20)}><Plus size={15} /></button>
+          <button className="icon-btn" aria-label="Reset camera" title="Reset camera" onClick={() => {
+            inspect(null);
+            orbit.reset();
+          }}>
             <Scan size={15} />
           </button>
         </div>

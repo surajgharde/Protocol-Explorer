@@ -15,7 +15,6 @@ import { ProtocolRail } from "@/components/ProtocolRail";
 import { SequenceDiagram } from "@/components/SequenceDiagram";
 import { StackDiagram } from "@/components/StackDiagram";
 
-
 const THEME_KEY = "protocol-explorer-theme";
 
 type View = "network" | "sequence" | "stack";
@@ -33,6 +32,7 @@ export default function Page() {
   const [category, setCategory] = useState<ProtocolCategory | "all">("all");
   const [layer, setLayer] = useState<number | null>(null);
   const [view, setView] = useState<View>("network");
+  const [deviceId, setDeviceId] = useState<string | null>(null);
   const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [panels, setPanels] = useState({ rail: true, capture: true, aside: true });
   const [menuOpen, setMenuOpen] = useState(false);
@@ -44,7 +44,7 @@ export default function Page() {
 
   const protocol = protocolsById.get(selectedId) ?? protocols[0];
   const playback = usePlayback(protocol.packets);
-  const { currentIndex, delivered, flight } = playback;
+  const { currentIndex, delivered, flight, seekTo, pause, reset: resetPlayback } = playback;
 
   /* --- theme ------------------------------------------------------------ */
 
@@ -86,18 +86,38 @@ export default function Page() {
   const currentStep = pinnedStep ?? currentPacket?.step ?? 0;
   const showStep = !forceOverview && (pinnedStep !== null || currentIndex >= 0);
 
+  const inspectDevice = useCallback((id: string | null) => {
+    if (id) pause();
+    setDeviceId(id);
+  }, [pause]);
+
   useEffect(() => {
+    if (playback.playing || view !== "network") setDeviceId(null);
+  }, [view, playback.playing]);
+
+  useEffect(() => {
+    setDeviceId(null);
     if (currentIndex >= 0) {
       setPinnedStep(null);
       setForceOverview(false);
     }
-  }, [currentIndex]);
+  }, [currentIndex, delivered]);
 
   const reset = useCallback(() => {
-    playback.reset();
+    setDeviceId(null);
+    resetPlayback();
     setPinnedStep(null);
     setForceOverview(true);
-  }, [playback.reset]);
+  }, [resetPlayback]);
+
+  const inspectPacket = useCallback((index: number) => {
+    setDeviceId(null);
+    setForceOverview(false);
+    setPinnedStep(null);
+    seekTo(index);
+  }, [seekTo]);
+
+  const showOverview = useCallback(() => setForceOverview(true), []);
 
   const selectProtocol = useCallback((id: string) => {
     setMenuOpen(false);
@@ -107,20 +127,20 @@ export default function Page() {
 
   const selectStep = useCallback(
     (index: number) => {
+      setDeviceId(null);
       const packetIndex = protocol.packets.findIndex((p) => p.step === index);
-      setForceOverview(false);
       if (packetIndex >= 0) {
-        setPinnedStep(null);
-        playback.seekTo(packetIndex);
+        inspectPacket(packetIndex);
       } else {
         // Position the clock just before the next exchange, including for
         // a local preparation step before the very first packet.
         const next = protocol.packets.findIndex((p) => p.step > index);
-        playback.seekTo((next < 0 ? protocol.packets.length : next) - 1);
+        seekTo((next < 0 ? protocol.packets.length : next) - 1);
+        setForceOverview(false);
         setPinnedStep(index);
       }
     },
-    [protocol, playback],
+    [protocol, seekTo, inspectPacket],
   );
 
   /* --- keyboard --------------------------------------------------------- */
@@ -139,14 +159,15 @@ export default function Page() {
         return;
       }
 
-      if (typing || paletteOpen) return;
+      if (paletteOpen) return;
       if (e.key === "Escape") {
         if (shortcutsOpen) setShortcutsOpen(false);
         else if (menuOpen) setMenuOpen(false);
+        else if (deviceId) setDeviceId(null);
         else setFocusMode(false);
         return;
       }
-      if (shortcutsOpen || menuOpen || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (typing || shortcutsOpen || menuOpen || e.ctrlKey || e.metaKey || e.altKey) return;
 
       switch (e.key) {
         case " ":
@@ -172,7 +193,7 @@ export default function Page() {
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [playback, paletteOpen, shortcutsOpen, menuOpen, reset]);
+  }, [playback, paletteOpen, shortcutsOpen, menuOpen, deviceId, reset]);
 
   /* --- render ----------------------------------------------------------- */
 
@@ -185,6 +206,7 @@ export default function Page() {
         onLayer={(value) => {
           setLayer(value);
           if (window.matchMedia("(max-width: 1000px)").matches) setMenuOpen(true);
+          else if (!panels.rail) setPanels((p) => ({ ...p, rail: true }));
         }}
         theme={theme}
         onTheme={changeTheme}
@@ -196,8 +218,7 @@ export default function Page() {
           setPanels((p) => ({ ...p, [panel]: !shown[panel] }));
         }}
       />
-      <main className="workspace" data-rail={shown.rail} data-aside={shown.aside}
-        data-menu={menuOpen}>
+      <main className="workspace" data-menu={menuOpen}>
         {menuOpen && (
           <button className="menu-scrim" aria-label="Close protocols" onClick={() => setMenuOpen(false)} />
         )}
@@ -212,7 +233,7 @@ export default function Page() {
           />
         )}
 
-        <div className="stage" data-capture={shown.capture}>
+        <div className="stage">
           <section className="diagram" aria-label="Diagram" data-view={view}>
             <div className="map-toolbar">
               <button className="menu-btn icon-btn" onClick={() => setMenuOpen(true)} aria-label="Open protocols">
@@ -229,6 +250,7 @@ export default function Page() {
                   );
                 })}
               </div>
+              {!shown.aside && <strong className="focus-name">{protocol.name}</strong>}
               <button type="button" className="icon-btn focus-btn" aria-pressed={focusMode}
                 aria-label={focusMode ? "Exit focus mode" : "Diagram only"}
                 title={focusMode ? "Exit focus mode" : "Diagram only"}
@@ -244,6 +266,8 @@ export default function Page() {
                 lastPacket={pinnedStep === null ? currentPacket : null}
                 stepIndex={currentStep}
                 overview={!showStep}
+                selected={deviceId}
+                onInspect={inspectDevice}
               />
             )}
             {view === "sequence" && (
@@ -261,7 +285,7 @@ export default function Page() {
 
           <Player playback={playback} packets={protocol.packets} reset={reset} />
           {shown.capture && (
-            <CapturePanel packets={protocol.packets} playback={playback} address={address} />
+            <CapturePanel packets={protocol.packets} currentIndex={currentIndex} onInspect={inspectPacket} address={address} />
           )}
         </div>
 
@@ -273,7 +297,7 @@ export default function Page() {
             packet={pinnedStep === null ? currentPacket : null}
             packetIndex={currentIndex}
             showStep={showStep}
-            onShowOverview={() => setForceOverview(true)}
+            onShowOverview={showOverview}
             onSelectStep={selectStep}
             address={address}
           />
@@ -312,6 +336,8 @@ export default function Page() {
                   { label: "←", value: "Step back one packet" },
                   { label: "R", value: "Reset the capture" },
                   { label: "V", value: "Cycle network, sequence and stack views" },
+                  { label: "Esc", value: "Return from a device to the network" },
+                  { label: "Shift + drag", value: "Pan the network" },
                   { label: "?", value: "Show this list" },
                 ].map((row) => (
                   <div className="spec-row" key={row.label}>

@@ -161,9 +161,10 @@ export function StackDiagram({
   const wireY = bandTop(bands.length) + WIRE_DROP;
   const bodyH = wireY + BOTTOM_PAD;
 
-  /** A paused capture still shows the packet that last landed, fully delivered. */
-  const packet = flight?.packet ?? lastPacket ?? protocol.packets[0];
-  const progress = flight ? flight.progress : 1;
+  /** Before playback, preview the selected protocol's wrapped packet on the wire. */
+  const packet = flight?.packet ?? lastPacket ??
+    protocol.packets.find((p) => p.protocol === protocol.name) ?? protocol.packets[0];
+  const progress = flight?.progress ?? (lastPacket ? 1 : 0.5);
 
   const stage = useMemo(() => {
     if (!packet) return null;
@@ -360,7 +361,7 @@ export function StackDiagram({
                       x={chip.x + chip.w / 2}
                       y={4}
                       textAnchor="middle"
-                  fill={chip.payload ? stage.color : "var(--accent-ink)"}
+                      fill={chip.payload ? stage.color : "var(--accent-ink)"}
                     >
                       {chip.text}
                     </text>
@@ -369,12 +370,6 @@ export function StackDiagram({
               ),
             )}
           </g>
-        )}
-
-        {!flight && !lastPacket && (
-          <text className="stk-hint" x={VIEW_W / 2} y={bodyH - 8} textAnchor="middle">
-            Play the capture to watch a packet wrap and unwrap
-          </text>
         )}
       </svg>
     </div>

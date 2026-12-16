@@ -92,6 +92,7 @@ export function CommandPalette({
       <div className="palette" role="dialog" aria-modal="true" aria-label="Search protocols">
         <input
           ref={input}
+          aria-label="Search protocols, ports or RFCs"
           className="palette-input"
           placeholder="Search protocols, ports, RFCs…"
           value={query}

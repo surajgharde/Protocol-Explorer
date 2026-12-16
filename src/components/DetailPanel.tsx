@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useRef, useState } from "react";
 import { ArrowLeft, Check, ChevronDown, ChevronLeft, ChevronRight, Layers, Network, Plug, Route } from "lucide-react";
 import type { Packet, Protocol } from "@/data/types";
 import { formatTime, kindColor } from "@/lib/packetKinds";
@@ -18,7 +18,7 @@ function Spec({ rows }: { rows: { label: string; value: string }[] }) {
   );
 }
 
-export function DetailPanel({
+export const DetailPanel = memo(function DetailPanel({
   protocol, stepIndex, packet, packetIndex, showStep, onShowOverview, onSelectStep, address,
 }: {
   protocol: Protocol;
@@ -31,11 +31,12 @@ export function DetailPanel({
   address: (id: string) => string;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const guide = useRef<HTMLElement>(null);
   const step = protocol.steps[stepIndex];
   const steps = protocol.steps.length;
 
   return (
-    <aside className="guide panel" aria-label={showStep ? "Step details" : "Protocol overview"}>
+    <aside className="guide panel" ref={guide} aria-label={showStep ? "Step details" : "Protocol overview"}>
       <div className="aside-scroll" key={showStep ? stepIndex : "overview"}>
         <div className="guide-title">
           <h2>{protocol.name}</h2>
@@ -90,7 +91,11 @@ export function DetailPanel({
             {protocol.steps.map((s, i) => (
               <li key={s.title}>
                 <button className="step-row" aria-current={stepIndex === i ? "step" : undefined}
-                  onClick={() => onSelectStep(i)}>
+                  onClick={() => {
+                    onSelectStep(i);
+                    if (window.matchMedia("(max-width: 760px)").matches)
+                      guide.current?.scrollIntoView({ block: "start" });
+                  }}>
                   <span className="step-num">{i < stepIndex ? <Check size={14} /> : i + 1}</span>
                   <span>{s.title}<small>{s.summary}</small></span>
                 </button>
@@ -101,4 +106,4 @@ export function DetailPanel({
       </div>
     </aside>
   );
-}
+});

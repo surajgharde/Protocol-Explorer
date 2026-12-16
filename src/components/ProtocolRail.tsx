@@ -1,22 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import {
-  Activity, ArrowLeftRight, ArrowRightLeft, Cable, ChevronDown, ChevronRight, Clock,
-  FileUp, Globe, Inbox, KeyRound, LockKeyhole, Mail, Network, Radio, Route,
-  Router, Send, Server, Shield, ShieldCheck, SlidersHorizontal, Terminal, Video,
-  Waypoints, Zap, type LucideIcon,
-} from "lucide-react";
+import { memo, useEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronRight, Radio, SlidersHorizontal } from "lucide-react";
+import { ProtocolIcon } from "./Icons";
 import { categories, countByCategory, type Protocol, type ProtocolCategory } from "@/data";
 
-const icons: Record<string, LucideIcon> = {
-  http: Globe, dns: Network, websocket: ArrowLeftRight, quic: Zap, smtp: Mail, imap: Inbox,
-  ftp: FileUp, webrtc: Video, tcp: ArrowRightLeft, udp: Send, ip: Waypoints, arp: Cable,
-  dhcp: Router, icmp: Activity, bgp: Route, ntp: Clock, https: LockKeyhole, tls: ShieldCheck,
-  ssh: Terminal, doh: Shield, wireguard: KeyRound,
-};
-
-export function ProtocolRail({
+export const ProtocolRail = memo(function ProtocolRail({
   protocols, selected, category, onCategory, onSelect, playing,
 }: {
   protocols: Protocol[];
@@ -29,12 +18,15 @@ export function ProtocolRail({
   const [closed, setClosed] = useState<Partial<Record<ProtocolCategory, boolean>>>({});
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    setClosed((prev) => prev[selected.category] ? { ...prev, [selected.category]: false } : prev);
+  }, [selected]);
+  useEffect(() => {
     const box = list.current;
     const active = box?.querySelector<HTMLElement>('[aria-current="true"]');
     if (!active || !box) return;
     if (active.offsetTop < box.scrollTop || active.offsetTop + active.clientHeight > box.scrollTop + box.clientHeight)
       box.scrollTop = Math.max(0, active.offsetTop - box.clientHeight / 3);
-  }, [selected, category, protocols]);
+  }, [selected, category, protocols, closed[selected.category]]);
 
   return (
     <nav className="rail panel" aria-label="Protocol catalogue">
@@ -69,11 +61,10 @@ export function ProtocolRail({
               </button>
               {!closed[id] && group.map((protocol) => {
                 const current = protocol === selected;
-                const Icon = icons[protocol.id] ?? Server;
                 return (
                   <button key={protocol.id} type="button" className="proto-btn" aria-current={current}
                     title={protocol.tagline} onClick={() => onSelect(protocol.id)}>
-                    <Icon size={17} />{protocol.name}
+                    <ProtocolIcon id={protocol.id} />{protocol.name}
                     {current && (playing ? <Radio size={16} /> : <ChevronRight size={15} />)}
                   </button>
                 );
@@ -87,4 +78,4 @@ export function ProtocolRail({
       </div>
     </nav>
   );
-}
+});

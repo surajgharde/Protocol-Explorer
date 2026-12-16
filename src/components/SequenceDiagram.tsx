@@ -73,7 +73,7 @@ export function SequenceDiagram({
     const scale = box.scrollWidth / VIEW_W;
     box.scrollTo({
       top: Math.max(0, row.y * scale - box.clientHeight / 2),
-      behavior: "smooth",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
     });
   }, [currentIndex, rows]);
 

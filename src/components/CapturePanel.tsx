@@ -1,18 +1,17 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { memo, useEffect, useRef } from "react";
 import { Activity, CircleHelp } from "lucide-react";
 import type { Packet } from "@/data/types";
 import { formatTime, kindColor, packetKindOrder, packetKinds } from "@/lib/packetKinds";
-import type { PlaybackState } from "@/lib/usePlayback";
 
-export function CapturePanel({ packets, playback, address }: {
+export const CapturePanel = memo(function CapturePanel({ packets, currentIndex, onInspect, address }: {
   packets: Packet[];
-  playback: PlaybackState;
+  currentIndex: number;
+  onInspect: (index: number) => void;
   address: (id: string) => string;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const { currentIndex } = playback;
   const presentKinds = packetKindOrder.filter((kind) => packets.some((p) => p.kind === kind));
 
   useEffect(() => {
@@ -23,11 +22,17 @@ export function CapturePanel({ packets, playback, address }: {
       box.scrollTop = 0;
       return;
     }
-    const head = box.querySelector("thead")?.clientHeight ?? 0;
-    const top = row.offsetTop - head;
-    const bottom = row.offsetTop + row.offsetHeight - box.clientHeight;
-    if (top < box.scrollTop) box.scrollTop = top;
-    else if (bottom > box.scrollTop) box.scrollTop = bottom;
+    // Follow the row inside the table only. A viewport change can shrink
+    // this scroller even when the trace is paused on the same packet.
+    const observer = new ResizeObserver(() => {
+      const head = box.querySelector("thead")?.clientHeight ?? 0;
+      const top = row.offsetTop - head;
+      const bottom = row.offsetTop + row.offsetHeight - box.clientHeight;
+      if (top < box.scrollTop) box.scrollTop = top;
+      else if (bottom > box.scrollTop) box.scrollTop = bottom;
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
   }, [currentIndex, packets]);
 
   return (
@@ -56,7 +61,7 @@ export function CapturePanel({ packets, playback, address }: {
           <tbody>
             {packets.map((packet, i) => (
               <tr key={i} aria-current={i === currentIndex} data-upcoming={i > currentIndex && currentIndex >= 0}
-                onClick={() => playback.seekTo(i)}>
+                onClick={() => onInspect(i)}>
                 <td>
                   <button aria-label={`Inspect packet ${i + 1}`} title="Inspect packet">{i + 1}</button>
                 </td>
@@ -73,4 +78,4 @@ export function CapturePanel({ packets, playback, address }: {
       </div>
     </section>
   );
-}
+});

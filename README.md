@@ -1,9 +1,19 @@
 # Protocol Explorer
 
 An interactive way to learn how the internet works. Pick one of twenty-one
-protocols and watch it run packet by packet across a network map and a sequence
-diagram, with an annotated capture table underneath and an explanation of the
-step currently on screen.
+protocols, drag the 3D network to change the viewing angle, and play a simulated
+exchange one packet at a time. Select a step under **How it works** to read its
+explanation, or select a packet to inspect its contents and route.
+
+Drag horizontally to orbit through 360° or vertically to tilt the camera.
+Hold **Shift** while dragging to pan. The rotation buttons move in 45° steps.
+Select any device or its name to pause playback, zoom in and see its role
+in this protocol. You can rotate the close-up and use the arrows to compare
+devices. Press **Esc** to return to the network or **Reset camera** to
+restore the original framing.
+
+The expand button hides the surrounding panels while keeping playback controls
+available. The Sequence and Stack views share the same playback position.
 
 ## Running it
 
@@ -39,50 +49,53 @@ src/
   data/
     types.ts            Protocol, Packet, TopologyNode and friends
     topology.ts         Shared device presets and the nodes()/links() helpers
+    deviceRoles.ts      Each device's role in the selected protocol
     protocols/          The catalogue, split by category
     index.ts            Merged list, category counts, OSI layer helpers
   lib/
     usePlayback.ts      The animation clock
     packetKinds.ts      Packet colour families and time formatting
-    routing.ts          Wire-following paths and arc-length interpolation
+    routing.ts          Shortest paths and hop-by-hop packet motion
+    iso.ts              Projection of the floor and fallback graphics
+    networkLayout.ts    Responsive placement of devices and labels
+    useNetworkCamera.ts Orbit, pan, zoom and focus transitions
+    deviceModels.ts     Three.js hardware models
+    networkScene.ts     WebGL rendering and pointer picking
   components/
-    Header, ProtocolRail, NetworkDiagram, SequenceDiagram,
-    CapturePanel, DetailPanel, CommandPalette, NodeGlyph, Icons
+    Header, ProtocolRail, NetworkDiagram, DeviceInspector, SequenceDiagram,
+    CapturePanel, Player, DetailPanel, CommandPalette, IsoGlyph, Icons
   app/
     globals.css         The whole design system, as CSS custom properties
 ```
 
-Three ideas hold it together:
+The diagrams and playback controls share four design choices.
 
 **Playback is one number.** `usePlayback` tracks a single float in `[0, n]`. The
-integer part is how many packets have landed; any fraction is the packet still
-in the air. The capture table, the network map, the sequence diagram and the
-sidebar checkmarks all read from that one value instead of trying to stay in
-step with each other.
+integer part counts the packets that have landed. The fraction tracks the
+packet in flight. The capture table, diagrams and lesson checkmarks all read
+from that value.
 
 **Packet colour means one thing everywhere.** A packet's `kind` picks a CSS
-custom property, used identically by the legend, the dot crossing the network
+custom property, used identically by the legend, the cube crossing the network
 map, the sequence arrow and the row badge in the table.
 
 **Packets follow the wires.** The network map runs a breadth-first search over
-the drawn links, so a packet from the client to a root nameserver visibly
-travels via the router and the resolver rather than cutting across the diagram.
+the drawn links. For instance, a packet from the browser to the DNS resolver
+travels through the router.
 
-**Every device is a disc.** Glyphs are drawn at wildly different sizes — a
-laptop is wide and short, a server tall and narrow — so each sits on a disc of
-one radius. That gives the map a single repeating shape, and it lets wires be
-trimmed to the disc edge so they stop cleanly at a device instead of running
-underneath it. The disc is also what carries state: it fills with the accent
-colour and throws an expanding ring while its device is the one talking. The
-wire being crossed takes the packet's own colour and flows in the direction of
-travel, and the packet itself is an orb with a pulsing halo trailing the route
-it has covered so far.
+**Devices share a camera.** Three.js renders solid devices and moving packets
+in WebGL 2. The SVG floor, links and upright HTML labels use the same
+orthographic projection. The camera stays above the floor and can circle
+the network continuously. Browsers without WebGL 2 use SVG device icons
+with the same controls and role descriptions.
 
 ## Adding a protocol
 
-Append an object to the right file in `src/data/protocols/`. Nothing else needs
-touching — the sidebar, the category counts, the OSI layer filter and the search
-palette all derive from the catalogue.
+Append an object to the right file in `src/data/protocols/`. The sidebar,
+category counts, OSI layer filter and search palette derive from the catalogue.
+Add explanations keyed by protocol and node ID in `src/data/deviceRoles.ts`.
+Until a description is supplied, the inspector uses the device's first exchange
+when available.
 
 ```ts
 {
@@ -90,6 +103,7 @@ palette all derive from the catalogue.
   name: "MQTT",
   fullName: "Message Queuing Telemetry Transport",
   tagline: "Publish and subscribe for small devices",
+  intro: "Devices send messages to a broker that forwards them to subscribers.",
   category: "application",
   layer: 7,
   layerName: "Application (Layer 7)",
@@ -109,8 +123,9 @@ palette all derive from the catalogue.
 }
 ```
 
-`nodes()` pulls from the shared presets in `topology.ts` so a laptop always
-appears in the same place, and the second tuple element overrides any field.
+`nodes()` pulls shared presets from `topology.ts`. The second tuple element
+overrides any field. The network map fits common layouts to the viewport and
+uses the preset coordinates for other arrangements.
 `links("a-b", "b-c~")` builds the link list, where a trailing `~` means dashed.
 `step` indexes into `steps`, and packets must be ordered by `t`.
 
@@ -122,8 +137,9 @@ appears in the same place, and the second tuple element overrides any field.
 | `Space` | Play or pause |
 | `→` / `←` | Step forward or back one packet |
 | `R` | Reset the capture |
-| `V` | Switch between network and sequence views |
+| `V` | Cycle through 3D Network, Sequence and Stack |
 | `?` | Show the shortcut list |
+| `Esc` | Close the open panel, leave a device close-up or exit focus mode |
 
 ## A note on the data
 
