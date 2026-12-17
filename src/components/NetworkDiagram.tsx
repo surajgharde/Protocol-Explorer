@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Minus, Plus, RotateCcw, RotateCw, Scan } from "lucide-react";
+import { Crosshair, Minus, Plus, RotateCcw, RotateCw, Scan } from "lucide-react";
 import type { Packet, Protocol } from "@/data/types";
 import { camera } from "@/lib/iso";
 import { placeLabels } from "@/lib/networkLayout";
@@ -11,8 +11,12 @@ import { kindColor } from "@/lib/packetKinds";
 import { buildAdjacency, hopAlong, routeBetween, wireKey } from "@/lib/routing";
 import { HardwareDefs, IsoGlyph } from "./IsoGlyph";
 import { DeviceInspector } from "./DeviceInspector";
+import { PacketGuide } from "./PacketGuide";
+import type { TourPosition } from "@/lib/packetTour";
 
-export function NetworkDiagram({ protocol, flight, lastPacket, stepIndex, overview, selected, onInspect }: {
+export function NetworkDiagram({
+  protocol, flight, lastPacket, stepIndex, overview, selected, onInspect, tour, follow, onFollow,
+}: {
   protocol: Protocol;
   flight: { packet: Packet; progress: number } | null;
   lastPacket: Packet | null;
@@ -20,6 +24,9 @@ export function NetworkDiagram({ protocol, flight, lastPacket, stepIndex, overvi
   overview: boolean;
   selected: string | null;
   onInspect: (id: string | null) => void;
+  tour: TourPosition | null;
+  follow: boolean;
+  onFollow: (enabled: boolean) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -27,7 +34,9 @@ export function NetworkDiagram({ protocol, flight, lastPacket, stepIndex, overvi
   const [scene, setScene] = useState<NetworkScene | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const { width, height } = size;
-  const orbit = useNetworkCamera(protocol, width, height, selected);
+  const tracking = selected ? null : tour;
+  const closeUp = Boolean(selected || tracking);
+  const orbit = useNetworkCamera(protocol, width, height, selected, tracking);
   const { frame, layout, zoom, yaw, pitch, stacked, cardSize } = orbit;
   const { nodes, positions } = layout;
   const inspected = protocol.nodes.find((node) => node.id === selected);
@@ -77,25 +86,30 @@ export function NetworkDiagram({ protocol, flight, lastPacket, stepIndex, overvi
     [protocol],
   );
   const packet = flight?.packet ?? lastPacket;
+  const tourRoute = tracking?.tour.route;
   const route = useMemo(() => {
     if (selected) return [selected];
+    if (tourRoute) return tourRoute;
     if (packet) return routeBetween(packet.from, packet.to, adjacency);
     if (overview) return [];
     const before = protocol.packets.filter((p) => p.step < stepIndex).at(-1);
     return [before?.to ?? protocol.packets[0]?.from];
-  }, [protocol, packet, stepIndex, overview, adjacency, selected]);
+  }, [protocol, packet, stepIndex, overview, adjacency, selected, tourRoute]);
   const tint = packet && !selected ? kindColor(packet.kind) : "var(--accent)";
   const motion = useMemo(() => {
+    if (orbit.trackedMotion) return orbit.trackedMotion;
     const points = route.flatMap((id) => positions.get(id) ?? []);
     return flight && points.length > 1 ? hopAlong(points, flight.progress, 30) : null;
-  }, [flight, positions, route]);
+  }, [flight, positions, route, orbit.trackedMotion]);
+  const visibleMotion = packet?.lost && motion && motion.segmentRatio >= .55 ? null : motion;
 
   useLayoutEffect(() => {
-    scene?.draw({ width, height, frame, layout, yaw, pitch, route, inspected: selected, motion });
-  }, [scene, width, height, frame, layout, yaw, pitch, route, selected, motion]);
+    scene?.draw({ width, height, frame, layout, yaw, pitch, route, inspected: selected, motion: visibleMotion,
+      following: !!tourRoute });
+  }, [scene, width, height, frame, layout, yaw, pitch, route, selected, visibleMotion, tourRoute]);
 
-  const labels = useMemo(() => selected ? [] : placeLabels(layout, frame, width, height, pitch),
-    [selected, layout, frame, width, height, pitch]);
+  const labels = useMemo(() => closeUp ? [] : placeLabels(layout, frame, width, height, pitch),
+    [closeUp, layout, frame, width, height, pitch]);
 
   function pick(e: React.PointerEvent<HTMLDivElement>) {
     if (scene) return scene.pick(e.clientX, e.clientY);
@@ -109,7 +123,7 @@ export function NetworkDiagram({ protocol, flight, lastPacket, stepIndex, overvi
   }
 
   return (
-    <div className="network" ref={container} data-inspecting={!!inspected} data-stacked={stacked}
+    <div className="network" ref={container} data-inspecting={closeUp} data-stacked={stacked}
       style={{ "--card-size": `${cardSize}px` } as CSSProperties}>
       <div className="orbit-surface" role="group" aria-label={`3D network map for ${protocol.name}`}
         data-hover={!!hovered && !selected}
@@ -150,6 +164,7 @@ export function NetworkDiagram({ protocol, flight, lastPacket, stepIndex, overvi
               if (!a || !b) return null;
               const start = route.indexOf(from), end = route.indexOf(to);
               const live = Math.abs(start - end) === 1 && start >= 0 && end >= 0;
+              if (tracking && !live) return null;
               const wire = live ? tint : style === "dashed" ? "var(--dashed)" : "var(--wire)";
               const reverse = live && start > end;
               const line = reverse ? `M${b.x} ${b.y}L${a.x} ${a.y}` : `M${a.x} ${a.y}L${b.x} ${b.y}`;
@@ -176,8 +191,9 @@ export function NetworkDiagram({ protocol, flight, lastPacket, stepIndex, overvi
             {nodes.map((node) => {
               if (selected && selected !== node.id) return null;
               const active = route.includes(node.id);
+              if (tracking && !active) return null;
               const glow = active ? tint : node.kind === "rack" ? "#9982ff" : node.kind === "cloud" ? "#398aff" : "#32e5cd";
-              const busy = motion?.dwelling && route[motion.segment] === node.id;
+              const busy = motion?.dwelling && (tracking?.stop.node.id ?? route[motion.segment]) === node.id;
               const reach = node.kind === "laptop" ? 78 : 64;
               return (
                 <g key={node.id} data-device={node.id} className={`device${route.length && !active ? " dim" : ""}`}
@@ -187,15 +203,15 @@ export function NetworkDiagram({ protocol, flight, lastPacket, stepIndex, overvi
                   <ellipse className="shadow" rx={reach * 1.12} ry={reach * cam.p} fill="url(#contact)" cy="6" />
                   {(active || hovered === node.id) &&
                     <ellipse rx={reach} ry={reach * cam.p} fill="none" stroke={active ? tint : glow}
-                      strokeWidth={busy ? 5 : 2} opacity=".85" />}
+                        strokeWidth={busy ? 3 : 2} opacity={tracking && !busy ? .38 : .85} />}
                   {!scene && <IsoGlyph kind={node.kind} yaw={0} pitch={pitch} />}
                 </g>
               );
             })}
-            {motion && (
-              <g transform={`translate(${motion.x} ${motion.y})`}>
+            {visibleMotion && (
+              <g transform={`translate(${visibleMotion.x} ${visibleMotion.y})`}>
                 <ellipse rx="12" ry="5" fill={tint} filter="url(#light)" />
-                {!scene && <circle cy={-motion.lift - 9} r="10" fill={tint} stroke="white" strokeWidth="2" />}
+                {!scene && <circle cy={-visibleMotion.lift - 9} r="10" fill={tint} stroke="white" strokeWidth="2" />}
               </g>
             )}
           </g>
@@ -218,6 +234,7 @@ export function NetworkDiagram({ protocol, flight, lastPacket, stepIndex, overvi
         </button>
       ))}
       {inspected && <DeviceInspector protocol={protocol} node={inspected} onInspect={inspect} />}
+      {tracking && <PacketGuide position={tracking} onExit={() => onFollow(false)} />}
 
       <div className="map-foot">
         <div className="zoom orbit-controls">
@@ -229,7 +246,13 @@ export function NetworkDiagram({ protocol, flight, lastPacket, stepIndex, overvi
             <RotateCw size={15} />
           </button>
         </div>
-        {packet && !inspected ? (
+        {!inspected && (!follow || tracking) ? (
+          <button type="button" className="follow-btn" aria-label="Follow packet" aria-pressed={follow}
+            title={follow ? "Show full network" : "Follow the packet during playback"}
+            onClick={() => onFollow(!follow)}>
+            <Crosshair size={15} />{follow ? "Following" : "Follow packet"}
+          </button>
+        ) : packet && !inspected ? (
           <span className="map-packet" style={{ color: tint }}><i />{packet.label}</span>
         ) : (
           <span className="hint">Drag to rotate{!selected && <span>Select a device</span>}</span>
@@ -239,10 +262,11 @@ export function NetworkDiagram({ protocol, flight, lastPacket, stepIndex, overvi
             <Minus size={15} />
           </button>
           <span>{zoom}%</span>
-          <button className="icon-btn" aria-label="Zoom in" disabled={zoom >= (selected ? 200 : 240)}
+          <button className="icon-btn" aria-label="Zoom in" disabled={zoom >= (closeUp ? 200 : 240)}
             onClick={() => orbit.changeZoom(20)}><Plus size={15} /></button>
           <button className="icon-btn" aria-label="Reset camera" title="Reset camera" onClick={() => {
             inspect(null);
+            if (tour) onFollow(false);
             orbit.reset();
           }}>
             <Scan size={15} />

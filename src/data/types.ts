@@ -70,6 +70,10 @@ export interface Packet {
   label: string;
   /** Payload preview shown in the step detail panel. */
   payload?: string;
+  /** Short captions for the sending and receiving ends of this event. */
+  actions?: [send: string, receive: string];
+  /** The packet disappears en route. The second caption explains the loss. */
+  lost?: boolean;
 }
 
 export type ProtocolCategory = "core" | "application" | "security";

@@ -14,6 +14,7 @@ export interface SceneView {
   layout: NetworkLayout;
   route: string[];
   inspected: string | null;
+  following: boolean;
   motion: AlongResult | null;
 }
 
@@ -58,7 +59,7 @@ export function createNetworkScene(canvas: HTMLCanvasElement, protocol: Protocol
   scene.add(sky, key, edge, fill);
 
   let lastWidth = 0, lastHeight = 0;
-  function draw({ width, height, yaw, pitch, frame, layout, route, inspected, motion }: SceneView) {
+  function draw({ width, height, yaw, pitch, frame, layout, route, inspected, motion, following }: SceneView) {
     if (width !== lastWidth || height !== lastHeight) {
       renderer.setSize(width, height, false);
       lastWidth = width;
@@ -76,7 +77,7 @@ export function createNetworkScene(canvas: HTMLCanvasElement, protocol: Protocol
     for (const node of layout.nodes) {
       const model = models.get(node.id)!;
       model.position.set(node.worldX, 0, node.worldZ);
-      model.visible = !inspected || inspected === node.id;
+      model.visible = (!inspected || inspected === node.id) && (!following || route.includes(node.id));
       // Fade the finish without making the back of a device visible through its front.
       const dim = route.length && !route.includes(node.id) && !inspected;
       for (const part of model.children) {

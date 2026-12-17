@@ -4,19 +4,20 @@ import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from "r
 import type { Protocol } from "@/data/types";
 import { DEFAULT_PITCH, radians } from "./iso";
 import { layoutNetwork, type Frame } from "./networkLayout";
+import { tourMotion, type Tour, type TourPosition } from "./packetTour";
 
 const home = { yaw: 0, pitch: DEFAULT_PITCH, zoom: 100, panX: 0, panY: 0 };
 const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
 
 /** Ease between framing the whole floor and framing one device. Orbit and
  * zoom updates outside that transition always follow the pointer immediately. */
-function useFrame(target: Frame, selected: string | null) {
-  const previous = useRef(selected);
+function useFrame(target: Frame, mode: Tour | "inspect" | null) {
+  const previous = useRef(mode);
   const current = useRef(target);
   const [moving, setMoving] = useState<Frame | null>(null);
   useLayoutEffect(() => {
-    const animate = Boolean(previous.current) !== Boolean(selected);
-    previous.current = selected;
+    const animate = previous.current !== mode;
+    previous.current = mode;
     if (!animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       current.current = target;
       setMoving(null);
@@ -38,7 +39,7 @@ function useFrame(target: Frame, selected: string | null) {
     }
     update(start);
     return () => cancelAnimationFrame(request);
-  }, [target, selected]);
+  }, [target, mode]);
   return moving ?? target;
 }
 
@@ -52,39 +53,60 @@ type Drag = {
 };
 
 export function useNetworkCamera(
-  protocol: Protocol, width: number, height: number, selected: string | null,
+  protocol: Protocol, width: number, height: number, selected: string | null, tracking: TourPosition | null,
 ) {
   const [view, setView] = useState(home);
   const [detailZoom, setDetailZoom] = useState(100);
   const drag = useRef<Drag | null>(null);
   const { yaw, pitch, panX, panY } = view;
-  const zoom = selected ? detailZoom : view.zoom;
+  const closeUp = Boolean(selected || tracking);
+  const zoom = closeUp ? detailZoom : view.zoom;
   const layout = useMemo(() => layoutNetwork(protocol, width, height, yaw, pitch),
     [protocol, width, height, yaw, pitch]);
   const stacked = height >= 360 && (width < 466 || (width < 580 && height >= width));
   const cardSize = stacked ? Math.min(202, height * .45) : Math.min(330, width * .45);
+  const tour = tracking?.tour;
+  const index = tracking?.index ?? 0;
+  const ratio = tracking?.ratio ?? 0;
+  const trackedMotion = useMemo(() => {
+    if (!tour) return null;
+    const points = tour.route.map(id => layout.positions.get(id)!);
+    return tourMotion(points, { tour, index, ratio, stop: tour.stops[index] });
+  }, [layout, tour, index, ratio]);
+
   const target = useMemo(() => {
-    const node = selected && layout.positions.get(selected);
+    const id = selected ?? tour?.route[index];
+    const node = id && layout.positions.get(id);
     if (!node) {
       return { x: width / 2 + panX, y: height / 2 + panY, scale: layout.scale * zoom / 100 };
     }
     const areaWidth = stacked ? width : width - cardSize - 16;
     const areaHeight = stacked ? height - cardSize - 64 : height - 116;
-    const scale = Math.min(areaWidth / 170, Math.max(112, areaHeight) / 150, 4) * zoom / 100;
-    const tall = node.kind === "server" || node.kind === "shield" || node.kind === "cloud";
-    const center = (tall ? 50 : 36) * Math.cos(radians(pitch));
+    const close = Math.min(areaWidth / 170, Math.max(112, areaHeight) / 150, 4);
+    const center = (kind: string) => kind === "server" || kind === "shield" || kind === "cloud" ? 50 : 36;
+    const next = tour && layout.positions.get(tour.route[index + 1]);
+    // Pull back as the packet leaves, then approach the next device along
+    // the same arc. Keep the camera above the packet so both ends stay legible.
+    const arc = Math.sin(Math.PI * ratio);
+    const cruise = next ? Math.max(close * .46, Math.min(close * .72,
+      areaWidth / (Math.abs(next.x - node.x) + 140),
+      areaHeight / (Math.abs(next.y - node.y) + 125))) : close;
+    const scale = (close + (cruise - close) * arc) * zoom / 100;
+    const elevation = center(node.kind) * (1 - ratio) + center(next?.kind ?? node.kind) * ratio;
+    const aim = (elevation + (48 - elevation) * arc) * Math.cos(radians(pitch));
+    const point = trackedMotion ?? node;
     return {
-      x: areaWidth / 2 - node.x * scale,
-      y: (stacked ? 58 + areaHeight / 2 : height / 2) - (node.y - center) * scale,
+      x: areaWidth / 2 - point.x * scale,
+      y: (stacked ? 58 + areaHeight / 2 : height / 2) - (point.y - aim) * scale,
       scale,
     };
-  }, [width, height, pitch, zoom, panX, panY, selected, layout, cardSize, stacked]);
+  }, [width, height, pitch, zoom, panX, panY, selected, layout, cardSize, stacked, tour, index, ratio, trackedMotion]);
 
-  const frame = useFrame(target, selected);
+  const frame = useFrame(target, selected ? "inspect" : tour ?? null);
 
   function startDrag(e: PointerEvent<HTMLDivElement>) {
     if (!e.isPrimary || (e.button !== 0 && e.button !== 1)) return;
-    const pan = !selected && (e.shiftKey || e.button === 1);
+    const pan = !closeUp && (e.shiftKey || e.button === 1);
     drag.current = { x: e.clientX, y: e.clientY, view, moved: false, pan, id: e.pointerId };
     e.currentTarget.setPointerCapture(e.pointerId);
   }
@@ -121,7 +143,7 @@ export function useNetworkCamera(
   }
 
   function changeZoom(delta: number) {
-    if (selected) setDetailZoom((z) => clamp(z + delta, 60, 200));
+    if (closeUp) setDetailZoom((z) => clamp(z + delta, 60, 200));
     else setView((v) => ({ ...v, zoom: clamp(v.zoom + delta, 60, 240) }));
   }
 
@@ -135,7 +157,7 @@ export function useNetworkCamera(
   }
 
   return {
-    yaw, pitch, zoom, layout, frame, stacked, cardSize, startDrag, move, finishDrag,
+    yaw, pitch, zoom, layout, frame, stacked, cardSize, trackedMotion, startDrag, move, finishDrag,
     changeZoom, rotate, reset, cancelDrag: () => { drag.current = null; },
   };
 }

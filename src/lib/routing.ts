@@ -103,7 +103,10 @@ export function hopAlong(points: Point[], progress: number, hop: number): AlongR
   const dwell = index === 0 ? 0 : FORWARD_DWELL;
   const dwelling = local < dwell;
   const t = dwelling ? 0 : ease((local - dwell) / (1 - dwell));
+  return between(points, index, t, hop, dwelling);
+}
 
+export function between(points: Point[], index: number, t: number, hop: number, dwelling: boolean): AlongResult {
   const a = points[index];
   const b = points[index + 1];
   const here = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };

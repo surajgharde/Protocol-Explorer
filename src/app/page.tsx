@@ -33,6 +33,7 @@ export default function Page() {
   const [layer, setLayer] = useState<number | null>(null);
   const [view, setView] = useState<View>("network");
   const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [follow, setFollow] = useState(true);
   const [theme, setTheme] = useState<"light" | "dark">("dark");
   const [panels, setPanels] = useState({ rail: true, capture: true, aside: true });
   const [menuOpen, setMenuOpen] = useState(false);
@@ -43,13 +44,14 @@ export default function Page() {
   const [pinnedStep, setPinnedStep] = useState<number | null>(null);
 
   const protocol = protocolsById.get(selectedId) ?? protocols[0];
-  const playback = usePlayback(protocol.packets);
+  const playback = usePlayback(protocol, follow && view === "network");
   const { currentIndex, delivered, flight, seekTo, pause, reset: resetPlayback } = playback;
 
   /* --- theme ------------------------------------------------------------ */
 
   useEffect(() => {
     if (document.documentElement.dataset.theme === "light") setTheme("light");
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setFollow(false);
   }, []);
 
   const changeTheme = (next: "light" | "dark") => {
@@ -164,6 +166,7 @@ export default function Page() {
         if (shortcutsOpen) setShortcutsOpen(false);
         else if (menuOpen) setMenuOpen(false);
         else if (deviceId) setDeviceId(null);
+        else if (playback.tour) setFollow(false);
         else setFocusMode(false);
         return;
       }
@@ -263,6 +266,9 @@ export default function Page() {
                 key={protocol.id}
                 protocol={protocol}
                 flight={flight}
+                tour={playback.tour}
+                follow={follow}
+                onFollow={setFollow}
                 lastPacket={pinnedStep === null ? currentPacket : null}
                 stepIndex={currentStep}
                 overview={!showStep}
