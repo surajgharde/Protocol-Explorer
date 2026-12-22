@@ -12,8 +12,15 @@ in this protocol. You can rotate the close-up and use the arrows to compare
 devices. Press **Esc** to return to the network or **Reset camera** to
 restore the original framing.
 
-The expand button hides the surrounding panels while keeping playback controls
-available. The Sequence and Stack views share the same playback position.
+**Follow packet** rides along with the exchange: the camera tracks the packet
+hop by hop and a caption names what each device does with it as it arrives.
+Leave it off — or turn it off mid-flight — to watch the whole topology at once.
+It starts off for anyone whose system asks for reduced motion.
+
+Three views share one playback position: the 3D **Network**, a **Sequence**
+diagram of the conversation, and a **Stack** view that draws the headers each
+endpoint wraps around the payload. The expand button hides the surrounding
+panels while keeping playback controls available.
 
 ## Running it
 
@@ -40,7 +47,8 @@ variables.
 | Security | HTTPS, TLS 1.3, SSH, DNS over HTTPS, WireGuard |
 
 Each one carries a topology, four or five conceptual steps, and a hand-written
-packet trace in the style of a protocol analyser.
+packet trace in the style of a protocol analyser. The rail filters by category
+and the header filters by OSI layer; `Ctrl` `K` searches the whole catalogue.
 
 ## How it is put together
 
@@ -56,19 +64,21 @@ src/
     usePlayback.ts      The animation clock
     packetKinds.ts      Packet colour families and time formatting
     routing.ts          Shortest paths and hop-by-hop packet motion
+    packetTour.ts       Per-hop stops and captions for Follow packet
     iso.ts              Projection of the floor and fallback graphics
     networkLayout.ts    Responsive placement of devices and labels
     useNetworkCamera.ts Orbit, pan, zoom and focus transitions
     deviceModels.ts     Three.js hardware models
     networkScene.ts     WebGL rendering and pointer picking
   components/
-    Header, ProtocolRail, NetworkDiagram, DeviceInspector, SequenceDiagram,
-    CapturePanel, Player, DetailPanel, CommandPalette, IsoGlyph, Icons
+    Header, ProtocolRail, NetworkDiagram, DeviceInspector, PacketGuide,
+    SequenceDiagram, StackDiagram, CapturePanel, Player, DetailPanel,
+    CommandPalette, IsoGlyph, Icons
   app/
     globals.css         The whole design system, as CSS custom properties
 ```
 
-The diagrams and playback controls share four design choices.
+The diagrams and playback controls share five design choices.
 
 **Playback is one number.** `usePlayback` tracks a single float in `[0, n]`. The
 integer part counts the packets that have landed. The fraction tracks the
@@ -82,6 +92,12 @@ map, the sequence arrow and the row badge in the table.
 **Packets follow the wires.** The network map runs a breadth-first search over
 the drawn links. For instance, a packet from the browser to the DNS resolver
 travels through the router.
+
+**A hop is a stop, not a frame.** `buildTours` turns each packet's route into
+an ordered list of devices with a caption apiece — sending, forwarding,
+receiving or lost. Following a packet lengthens that packet's slice of the
+clock to fit its stops, so the same position still indexes the same packet in
+every view.
 
 **Devices share a camera.** Three.js renders solid devices and moving packets
 in WebGL 2. The SVG floor, links and upright HTML labels use the same
@@ -128,6 +144,9 @@ overrides any field. The network map fits common layouts to the viewport and
 uses the preset coordinates for other arrangements.
 `links("a-b", "b-c~")` builds the link list, where a trailing `~` means dashed.
 `step` indexes into `steps`, and packets must be ordered by `t`.
+A packet's optional `actions` pair overrides the captions shown at the start
+and end of its guided route; intermediate hops are described from the device
+and the protocol.
 
 ## Keyboard
 
@@ -138,8 +157,9 @@ uses the preset coordinates for other arrangements.
 | `→` / `←` | Step forward or back one packet |
 | `R` | Reset the capture |
 | `V` | Cycle through 3D Network, Sequence and Stack |
+| `Shift` + drag | Pan the network |
 | `?` | Show the shortcut list |
-| `Esc` | Close the open panel, leave a device close-up or exit focus mode |
+| `Esc` | Close the open panel, leave a device close-up, stop following a packet or exit focus mode |
 
 ## A note on the data
 
